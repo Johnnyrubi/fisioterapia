@@ -1,0 +1,576 @@
+import { api, demonstracao } from './api.js';
+import { PLANOS } from './planos.js';
+import { CADASTROS, CAMPOS_CONTA, formatar, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
+import { CLINICA, SESSAO } from './config.js';
+import { criarColuna } from './coluna.js';
+import { indexar, filtrar, contar, simples } from './lista.js';
+import { criarVigia } from './inatividade.js';
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const PAGINA = 50;
+
+let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [];
+const dados = { pacientes: [], profissionais: [], usuarios: [] };
+
+document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
+document.querySelectorAll('[data-nome]').forEach(e => { e.textContent = CLINICA.nome; });
+document.querySelectorAll('[data-ramo]').forEach(e => { e.textContent = CLINICA.ramo; });
+
+/* ---------- Avisos e erros ---------- */
+let relogio;
+const avisoEl = $('#aviso');
+function avisar(t) {
+  clearTimeout(relogio);
+  ($('dialog[open]') ?? document.body).append(avisoEl); // por cima do painel aberto
+  avisoEl.textContent = t;
+  relogio = setTimeout(() => { avisoEl.textContent = ''; }, 4000);
+}
+
+function mostrarErros(form, e) {
+  form.querySelectorAll('.erro').forEach(x => x.remove());
+  form.querySelectorAll('[aria-invalid]').forEach(x => { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); });
+  const alerta = form.querySelector('.alerta');
+  form.querySelectorAll('.confere.errado').forEach(x => x.remove());
+  alerta.classList.remove('boa');
+  alerta.hidden = !e;
+  if (!e) return;
+  alerta.textContent = e.message;
+  let primeiro;
+  for (const [id, texto] of Object.entries(e.erros ?? {})) {
+    const campo = form.elements[id];
+    if (!campo) continue;
+    document.getElementById(`${campo.id}-confere`)?.remove();
+    const p = Object.assign(document.createElement('p'), { className: 'erro', id: `${campo.id}-erro`, textContent: texto });
+    (campo.closest('.senha') ?? campo).after(p);
+    campo.setAttribute('aria-invalid', 'true');
+    campo.setAttribute('aria-describedby', p.id);
+    primeiro ??= campo;
+  }
+  primeiro?.focus();
+}
+
+/** Liga um formulário a uma ação, com erros nos campos e botão travado no envio. */
+function aoEnviar(form, acao) {
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const botao = form.querySelector('.primario');
+    if (botao.disabled) return;
+    botao.disabled = true;
+    mostrarErros(form, null);
+    try {
+      await acao(Object.fromEntries(new FormData(form)));
+    } catch (e) {
+      if (e.status === 401 && usuario) sessaoTerminou(e); else mostrarErros(form, e);
+    } finally {
+      botao.disabled = false;
+    }
+  });
+}
+
+/* ---------- Modo noturno ---------- */
+function rotularTema() {
+  document.querySelectorAll('.tema').forEach(b => {
+    b.title = Tema.escuro ? 'Usar modo claro' : 'Usar modo noturno';
+    b.setAttribute('aria-label', b.title);
+  });
+}
+rotularTema();
+addEventListener('tema', rotularTema);
+document.addEventListener('click', ev => { if (ev.target.closest('.tema')) Tema.mudar(Tema.escuro ? 'claro' : 'escuro'); });
+document.addEventListener('change', ev => { if (ev.target.name === 'tema') Tema.mudar(ev.target.value); });
+
+/* ---------- Login ---------- */
+const alinhar = criarColuna($('#coluna'));
+
+let primeiro = false, pedido = '';
+const FORMS = { entrar: $('#form-entrar'), cadastro: $('#form-cadastro'), codigo: $('#form-codigo') };
+
+/** Troca entre entrar, cadastro e código. */
+function mostrarTela(nome, mensagem = '') {
+  for (const k in FORMS) FORMS[k].hidden = k !== nome;
+  const f = FORMS[nome];
+  mostrarErros(f, mensagem ? new Error(mensagem) : null);
+  if (nome === 'cadastro') {
+    $('#bloco-codigo').hidden = !primeiro;
+    $('#volta-login').hidden = primeiro;
+    f.querySelector('h1').textContent = primeiro ? 'Criar a primeira conta' : 'Criar conta';
+    f.querySelector('.apoio').textContent = primeiro ? 'Ela será a conta da administração' : 'Para quem trabalha na clínica';
+  }
+  if (nome === 'codigo') f.reset();
+  if (demonstracao) {
+    $('#aviso-demo').hidden = false;
+    $('#aviso-demo').textContent = demonstracao.avisos[nome];
+  }
+  scrollTo(0, 0);
+  postura();
+}
+
+function limparLogin() {
+  for (const k in FORMS) FORMS[k].reset();
+  $('#login').querySelectorAll('.confere, .forca').forEach(e => e.remove());
+  pedido = '';
+}
+
+function mostrarLogin(primeiroAcesso = false, mensagem = '') {
+  usuario = null;
+  indice = [];
+  vigia.parar();
+  primeiro = primeiroAcesso;
+  for (const k in dados) dados[k] = [];
+  $('#conteudo').replaceChildren();
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  $('#sistema').hidden = true;
+  $('#login').hidden = false;
+  limparLogin();
+  if (demonstracao) {
+    FORMS.entrar.elements.email.value = demonstracao.email;
+    FORMS.entrar.elements.senha.value = demonstracao.senha;
+  }
+  mostrarTela(primeiro ? 'cadastro' : 'entrar', mensagem);
+}
+/** Conta criada e confirmada, mas ainda sem acesso aos dados. */
+function mostrarPendente() {
+  mostrarLogin(false, 'E-mail confirmado. Falta a administração da clínica liberar o seu acesso');
+  FORMS.entrar.querySelector('.alerta').classList.add('boa');
+  if (demonstracao) $('#aviso-demo').textContent = demonstracao.avisos.pendente;
+}
+const sessaoTerminou = e => mostrarLogin(false, e.message);
+
+$('#login').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-tela]');
+  if (!b) return;
+  mostrarTela(b.dataset.tela);
+  FORMS[b.dataset.tela].querySelector('input').focus();
+});
+
+/* ---------- Conferência enquanto digita ---------- */
+function dizer(campo, texto, tipo) {
+  const ancora = campo.closest('.senha') ?? campo, id = `${campo.id}-confere`;
+  let p = document.getElementById(id);
+  if (!texto) return p?.remove();
+  if (!p) ancora.after(p = Object.assign(document.createElement('p'), { id }));
+  p.className = `confere ${tipo}`;
+  p.textContent = texto;
+}
+function limparErro(campo) {
+  document.getElementById(`${campo.id}-erro`)?.remove();
+  campo.removeAttribute('aria-invalid');
+  campo.removeAttribute('aria-describedby');
+}
+function medir(campo) {
+  const f = campo.form.elements, ancora = campo.closest('.senha');
+  let m = ancora.parentNode.querySelector(`[data-de="${campo.id}"]`);
+  if (!campo.value) return m?.remove();
+  if (!m) {
+    m = document.createElement('div');
+    m.className = 'forca';
+    m.dataset.de = campo.id;
+    m.innerHTML = '<div class="barras" aria-hidden="true"><i></i><i></i><i></i></div><span role="status"></span>';
+    ancora.after(m);
+  }
+  const { nivel, dica } = medirSenha(campo.value, f.nome?.value ?? usuario?.nome, f.email?.value ?? usuario?.email);
+  m.dataset.nivel = nivel;
+  const t = `Senha ${nivel}${dica ? '. ' + dica : ''}`, s = m.querySelector('span');
+  if (s.textContent !== t) s.textContent = t;
+}
+// Confere o campo. Só acusa erro quando a pessoa termina de digitar (saiu = true).
+function conferir(campo, saiu) {
+  const f = campo.form?.elements, v = campo.value;
+  if (campo.type === 'tel' && !saiu && campo.selectionStart === v.length) campo.value = mascaraTelefone(v);
+  limparErro(campo);
+  if ('medir' in campo.dataset) medir(campo);
+  if (campo.form !== FORMS.cadastro) return;
+  const julgar = (ok, bom, ruim) => dizer(campo, !campo.value ? '' : ok ? bom : saiu ? ruim : '', ok ? 'certo' : 'errado');
+  if (campo.name === 'email') julgar(emailValido(v.trim()), 'E-mail válido', 'E-mail inválido. Exemplo: nome@email.com');
+  if (campo.name === 'telefone') julgar(telefoneValido(campo.value), 'Número válido', 'Número inválido. Confira o DDD e o número');
+  if (campo.name === 'confirmar') julgar(v === f.senha.value, 'As senhas são iguais', 'As senhas não são iguais');
+  if (['nome', 'email'].includes(campo.name)) medir(f.senha);
+  if (campo.name === 'senha' && f.confirmar.value) conferir(f.confirmar, true);
+}
+for (const onde of ['#login', '#ficha', '#painel']) {
+  $(onde).addEventListener('input', ev => { if (ev.target.matches('input')) conferir(ev.target, false); postura(); });
+  $(onde).addEventListener('focusout', ev => { if (ev.target.matches('#form-cadastro input')) conferir(ev.target, true); });
+}
+
+// A coluna do painel se alinha conforme o formulário é preenchido.
+function postura() {
+  let feito = [true];
+  if (!FORMS.entrar.hidden) {
+    const f = FORMS.entrar.elements;
+    feito = [emailValido(f.email.value.trim()), f.senha.value.length >= 8];
+  } else if (!FORMS.cadastro.hidden) {
+    const f = FORMS.cadastro.elements;
+    feito = [f.nome.value.trim(), emailValido(f.email.value.trim()), telefoneValido(f.telefone.value),
+      medirSenha(f.senha.value, f.nome.value, f.email.value).nivel !== 'fácil', f.confirmar.value && f.confirmar.value === f.senha.value];
+  }
+  alinhar(1 - feito.filter(Boolean).length / feito.length);
+}
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('.ver');
+  if (!b) return;
+  const campo = document.getElementById(b.getAttribute('aria-controls'));
+  const ver = campo.type === 'password';
+  campo.type = ver ? 'text' : 'password';
+  b.textContent = ver ? 'Ocultar' : 'Mostrar';
+});
+
+aoEnviar($('#form-entrar'), async d => {
+  const erros = {};
+  if (!d.email.trim()) erros.email = 'Digite seu e-mail';
+  if (!d.senha) erros.senha = 'Digite sua senha';
+  if (Object.keys(erros).length) throw Object.assign(new Error('Preencha os campos para entrar'), { erros });
+  await abrirSistema(await api('POST', '/entrar', d));
+});
+aoEnviar(FORMS.cadastro, async d => {
+  if (primeiro) return abrirSistema(await api('POST', '/primeiro-acesso', d));
+  const r = await api('POST', '/cadastro', d);
+  pedido = r.pedido;
+  $('#para').textContent = r.email;
+  mostrarTela('codigo');
+  $('#k-codigo').focus();
+});
+aoEnviar(FORMS.codigo, async d => {
+  const r = await api('POST', '/cadastro/confirmar', { pedido, codigo: d.codigo.trim() });
+  if (r.pendente) return mostrarPendente();
+  await abrirSistema(r);
+  avisar('E-mail confirmado. Sua conta está pronta');
+});
+$('#reenviar').onclick = async ev => {
+  ev.target.disabled = true;
+  try {
+    await api('POST', '/cadastro/reenviar', { pedido });
+    avisar('Enviamos outro código');
+  } catch (e) { mostrarErros(FORMS.codigo, e); }
+  ev.target.disabled = false;
+};
+
+$('#sair').onclick = async () => {
+  try { await api('POST', '/sair'); mostrarLogin(); } catch (e) { avisar(e.message); }
+};
+
+/* ---------- Sistema ---------- */
+async function abrirSistema(u) {
+  usuario = u;
+  limparLogin();
+  $('#login').hidden = true;
+  $('#sistema').hidden = false;
+  vigia.iniciar();
+  mostrarQuem();
+  const itens = Object.entries(CADASTROS).map(([k, c]) => [k, c.titulo]);
+  if (u.admin) itens.push(['usuarios', 'Acessos']);
+  $('#menu').innerHTML = itens.map(([k, t]) => `<a href="#${k}">${t}</a>`).join('');
+  await navegar();
+}
+
+async function navegar() {
+  if (!usuario) return;
+  const h = location.hash.slice(1);
+  secao = Object.hasOwn(CADASTROS, h) || (h === 'usuarios' && usuario.admin) ? h : 'pacientes';
+  busca = filtro = '';
+  limite = PAGINA;
+  document.querySelectorAll('#menu a').forEach(a =>
+    a.hash === '#' + secao ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const pedida = secao;
+  try {
+    const precisa = [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de)])];
+    const listas = await Promise.all(precisa.map(k => api('GET', '/' + k)));
+    if (pedida !== secao || !usuario) return;
+    precisa.forEach((k, i) => { dados[k] = listas[i]; });
+    desenharSecao();
+  } catch (e) {
+    if (e.status === 401) return sessaoTerminou(e);
+    $('#conteudo').innerHTML = `<div class="vazio"><p>${esc(e.message)}</p><button class="primario" data-acao="recarregar">Tentar de novo</button></div>`;
+  }
+}
+addEventListener('hashchange', navegar);
+
+const ACESSOS = { titulo: 'Acessos', um: 'acesso', colunas: ['nome', 'email', 'telefone', 'admin'], campos: [
+  { id: 'nome', rotulo: 'Nome', tipo: 'texto', largo: true, obrigatorio: true },
+  { id: 'email', rotulo: 'E-mail', tipo: 'email', largo: true, obrigatorio: true },
+  { id: 'telefone', rotulo: 'Telefone', tipo: 'telefone', largo: true, obrigatorio: true },
+  { id: 'senha', rotulo: 'Senha inicial', tipo: 'senha', largo: true, obrigatorio: true, medir: true, ajuda: 'A pessoa pode trocar depois de entrar' },
+  { id: 'admin', rotulo: 'Pode gerenciar os acessos da equipe', tipo: 'caixa', largo: true },
+] };
+const def = () => CADASTROS[secao] ?? ACESSOS;
+
+function desenharSecao() {
+  const d = def(), situacoes = d.campos.find(c => c.id === 'situacao')?.opcoes;
+  indice = indexar(dados[secao], d.campos, dados);
+  const quantos = situacoes && contar(indice, situacoes);
+  const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
+  $('#conteudo').innerHTML = `
+    <div class="topo"><h1>${d.titulo}</h1><button class="primario" data-acao="novo">Cadastrar ${d.um}</button></div>
+    <div class="filtros" ${indice.length ? '' : 'hidden'}>
+      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome, telefone ou outro dado">
+      ${situacoes ? `<div class="situacoes" role="group" aria-label="Filtrar por situação">${chip('', 'Todos', indice.length)}${situacoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
+    </div>
+    <p class="contagem" role="status"></p><div id="lista"></div>`;
+  $('#busca').value = busca;
+  desenharLista();
+}
+
+function celula(c, x) {
+  const l = x.linha, t = esc(x.textos[c.id]);
+  if (c.id === 'admin') return !l.admin && l.aprovado === false ? '<span class="situacao aguardando">Aguardando liberação</span>' : l.admin ? 'Administração' : 'Equipe';
+  if (c.id === 'situacao') return `<span class="situacao ${simples(l.situacao).split(' ')[0].replace(/\W/g, '')}">${t}</span>`;
+  if (c.id === 'nome' && secao === 'pacientes' && !l.termo) return `${t} <span class="falta">Falta o termo assinado</span>`;
+  return t;
+}
+function acoes(l) {
+  const b = (acao, t) => `<button data-acao="${acao}" data-id="${+l.id}" aria-label="${t} ${esc(l.nome)}">${t}</button>`;
+  if (secao !== 'usuarios') return b('editar', 'Editar') + b('excluir', 'Excluir');
+  return (l.aprovado === false ? b('liberar', 'Liberar') : '') + (l.id === usuario.id ? '' : b('excluir', 'Excluir'));
+}
+
+function desenharLista() {
+  const d = def(), cols = d.colunas.map(id => d.campos.find(c => c.id === id));
+  const rotulo = c => c.id === 'admin' ? 'Permissão' : c.rotulo;
+  if (!indice.length) {
+    $('.contagem').textContent = '';
+    $('#lista').innerHTML = `<div class="vazio"><p>Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro para começar.</p></div>`;
+    return;
+  }
+  const achados = filtrar(indice, busca, filtro);
+  $('.contagem').textContent = achados.length > limite
+    ? `Mostrando ${limite} de ${achados.length} cadastros`
+    : `${achados.length} ${achados.length === 1 ? 'cadastro' : 'cadastros'}`;
+  $('#lista').innerHTML = achados.length ? `<table><thead><tr>${cols.map(c => `<th scope="col">${rotulo(c)}</th>`).join('')}<td></td></tr></thead><tbody>${
+    achados.slice(0, limite).map(x => `<tr>${cols.map(c => `<td data-l="${rotulo(c)}">${celula(c, x)}</td>`).join('')}<td class="acoes">${acoes(x.linha)}</td></tr>`).join('')
+  }</tbody></table>${achados.length > limite ? '<p class="mais"><button type="button" class="contorno" data-acao="mais">Mostrar mais</button></p>' : ''}`
+    : '<div class="vazio"><p>Nada encontrado com essa busca. Tente outro nome ou limpe os filtros.</p></div>';
+}
+
+let quadroBusca = 0;
+$('#conteudo').addEventListener('input', ev => {
+  if (ev.target.id !== 'busca') return;
+  busca = ev.target.value;
+  limite = PAGINA;
+  cancelAnimationFrame(quadroBusca); // teclas muito rápidas viram um desenho só
+  quadroBusca = requestAnimationFrame(() => { if (usuario && $('#lista')) desenharLista(); });
+});
+$('#conteudo').addEventListener('click', ev => {
+  const chip = ev.target.closest('[data-filtro]');
+  if (chip) {
+    filtro = chip.dataset.filtro;
+    limite = PAGINA;
+    document.querySelectorAll('[data-filtro]').forEach(e => e.setAttribute('aria-pressed', e === chip));
+    return desenharLista();
+  }
+  const b = ev.target.closest('[data-acao]');
+  if (!b) return;
+  const linha = dados[secao]?.find(l => l.id === +b.dataset.id);
+  if (b.dataset.acao === 'recarregar') navegar();
+  if (b.dataset.acao === 'novo') abrirFicha();
+  if (b.dataset.acao === 'editar') abrirFicha(linha);
+  if (b.dataset.acao === 'excluir') confirmarExclusao(linha);
+  if (b.dataset.acao === 'liberar') confirmarLiberacao(linha);
+  if (b.dataset.acao === 'mais') {
+    const antes = limite;
+    limite += PAGINA;
+    desenharLista();
+    document.querySelectorAll('#lista tbody tr')[antes]?.querySelector('button')?.focus({ preventScroll: true });
+  }
+});
+
+/* ---------- Fichas ---------- */
+function campo(c, v = '') {
+  const id = `f-${c.id}`, attrs = `id="${id}" name="${c.id}"`;
+  const rot = `<label for="${id}">${c.rotulo}${c.obrigatorio ? '' : ' <small>(opcional)</small>'}</label>`;
+  const ajuda = c.ajuda ? `<p class="dica">${c.ajuda}</p>` : '';
+  const op = (valor, t) => `<option value="${esc(valor)}" ${String(valor) === String(v) ? 'selected' : ''}>${esc(t)}</option>`;
+  let corpo;
+  if (c.tipo === 'caixa') return `<div class="caixa largo"><label for="${id}"><input type="checkbox" value="1" ${attrs} ${v ? 'checked' : ''}>${c.rotulo}</label></div>`;
+  if (c.tipo === 'area') corpo = `<textarea ${attrs} maxlength="4000">${esc(v)}</textarea>`;
+  else if (c.tipo === 'opcao') corpo = `<select ${attrs}>${c.opcoes.map(o => op(o, o)).join('')}</select>`;
+  else if (c.tipo === 'ref') corpo = `<select ${attrs}>${op('', 'Definir depois')}${dados[c.de].map(x => op(x.id, x.nome)).join('')}</select>`;
+  else if (c.tipo === 'senha') corpo = `<div class="senha"><input type="password" ${attrs} autocomplete="${c.auto ?? 'new-password'}" ${c.medir ? 'data-medir' : ''}><button type="button" class="ver" aria-controls="${id}">Mostrar</button></div>`;
+  else {
+    const tipo = { data: 'date', email: 'email', telefone: 'tel' }[c.tipo] ?? 'text';
+    corpo = `<input type="${tipo}" ${attrs} ${c.tipo === 'cpf' ? 'inputmode="numeric"' : ''} maxlength="200" autocomplete="off" value="${esc(formatar(c.tipo, v))}">`;
+  }
+  return `<div class="${c.largo ? 'largo' : ''}">${rot}${corpo}${ajuda}</div>`;
+}
+
+function formulario(titulo, botao, campos, valores, acao) {
+  const dlg = $('#ficha');
+  dlg.innerHTML = `<form novalidate><div class="corpo-ficha"><h2 id="ficha-titulo">${titulo}</h2><p class="alerta" role="alert" hidden></p>
+    <div class="campos">${campos.map(c => campo(c, valores?.[c.id])).join('')}</div></div>
+    <div class="rodape"><button type="button" data-fechar>Cancelar</button><button class="primario">${botao}</button></div></form>`;
+  aoEnviar(dlg.querySelector('form'), async d => { await acao(d); if (dlg.open) dlg.close(); });
+  dlg.showModal();
+  fichaInicial = retrato();
+  dlg.querySelector('input, select').focus();
+}
+
+function abrirFicha(linha) {
+  const d = def(), onde = secao;
+  formulario(`${linha ? 'Editar' : 'Cadastrar'} ${d.um}`, linha ? 'Salvar alterações' : `Cadastrar ${d.um}`, d.campos, linha, async v => {
+    const salvo = await api(linha ? 'PUT' : 'POST', `/${onde}${linha ? '/' + linha.id : ''}`, v);
+    dados[onde] = [...dados[onde].filter(l => l.id !== salvo.id), salvo];
+    if (secao === onde) desenharSecao();
+    avisar(linha ? 'Alterações salvas' : `${d.um[0].toUpperCase() + d.um.slice(1)} cadastrado`);
+  });
+}
+
+/** Pergunta antes de uma ação que não dá para desfazer. "titulo" e "html" já chegam escapados. */
+function perguntar(titulo, html, botao, acao, voltar = 'Cancelar') {
+  const dlg = $('#confirma');
+  dlg.innerHTML = `<h2 id="confirma-titulo">${titulo}</h2><p>${html}</p>
+    <div class="rodape"><button type="button" data-fechar autofocus>${voltar}</button><button class="primario" type="button">${botao}</button></div>`;
+  dlg.querySelector('.primario').onclick = async ev => {
+    ev.target.disabled = true;
+    try {
+      await acao();
+      if (dlg.open) dlg.close();
+    } catch (e) {
+      if (dlg.open) dlg.close();
+      e.status === 401 ? sessaoTerminou(e) : avisar(e.message);
+    }
+  };
+  dlg.showModal();
+}
+
+function confirmarExclusao(linha) {
+  const d = def(), onde = secao;
+  const extra = { profissionais: ' Os pacientes ligados a este cadastro ficam sem fisioterapeuta responsável.', usuarios: ' A pessoa perde o acesso na hora.' }[onde] ?? '';
+  perguntar(`Excluir ${d.um}?`, `O cadastro de <b>${esc(linha.nome)}</b> será apagado e não dá para recuperar.${extra}`, 'Excluir', async () => {
+    await api('DELETE', `/${onde}/${linha.id}`);
+    dados[onde] = dados[onde].filter(l => l.id !== linha.id);
+    if (secao === onde) desenharSecao();
+    $('#confirma').close();
+    avisar('Cadastro excluído');
+  });
+}
+
+function confirmarLiberacao(linha) {
+  perguntar('Liberar acesso?', `<b>${esc(linha.nome)}</b> (${esc(linha.email)}) vai poder ver e alterar os dados dos pacientes. Libere só quem trabalha na clínica.`, 'Liberar acesso', async () => {
+    const salvo = await api('POST', `/usuarios/${linha.id}/liberar`);
+    dados.usuarios = dados.usuarios.map(l => l.id === salvo.id ? salvo : l);
+    if (secao === 'usuarios') desenharSecao();
+    $('#confirma').close();
+    avisar('Acesso liberado');
+  });
+}
+
+/* Ficha com algo digitado não fecha sem perguntar. */
+let fichaInicial = '';
+const retrato = () => { const f = $('#ficha form'); return f ? JSON.stringify([...new FormData(f)]) : ''; };
+function fecharFicha() {
+  if (retrato() === fichaInicial) return $('#ficha').close();
+  perguntar('Descartar o que você digitou?', 'As alterações desta ficha ainda não foram salvas.', 'Descartar', async () => {
+    $('#confirma').close();
+    $('#ficha').close();
+  }, 'Continuar editando');
+}
+$('#ficha').addEventListener('cancel', ev => { ev.preventDefault(); fecharFicha(); });
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('[data-fechar]')) return;
+  const dlg = ev.target.closest('dialog');
+  dlg.id === 'ficha' ? fecharFicha() : dlg.close();
+});
+// Não deixa senha nem dados de paciente guardados na página depois de fechar.
+$('#ficha').addEventListener('close', () => $('#ficha').replaceChildren());
+// O aviso volta para a página antes de um painel fechar ou ser esvaziado.
+document.addEventListener('close', () => document.body.append(avisoEl), true);
+
+/* ---------- Minha conta ---------- */
+function mostrarQuem() {
+  const partes = usuario.nome.trim().split(/\s+/);
+  const iniciais = [partes[0], partes.length > 1 ? partes.at(-1) : ''].map(p => [...p][0] ?? '').join('').toUpperCase();
+  document.querySelectorAll('.avatar').forEach(e => { e.textContent = iniciais; });
+  $('#quem').textContent = usuario.nome;
+  $('#painel-email').textContent = usuario.email;
+}
+
+const ABAS = { dados: 'Meus dados', plano: 'Plano', seguranca: 'Segurança', conta: 'Conta' };
+const alerta = '<p class="alerta" role="alert" hidden></p>';
+const senhaDe = (id, rotulo, extra) => campo({ id, rotulo, tipo: 'senha', largo: true, obrigatorio: true, ...extra });
+
+const TELAS = {
+  dados: () => `<form novalidate>${alerta}<div class="campos">${CAMPOS_CONTA.map(c => campo(c, usuario[c.id])).join('')}</div>
+    <button class="primario">Salvar dados</button></form>`,
+  plano: () => `<form novalidate><h3>Seu plano</h3><p class="apoio">Os planos ainda são provisórios e não há cobrança.</p>${alerta}
+    ${PLANOS.map(p => `<label class="plano"><input type="radio" name="plano" value="${esc(p.id)}" ${p.id === usuario.plano ? 'checked' : ''}><span><b>${esc(p.nome)}</b><small>${esc(p.texto)}</small></span><em>${esc(p.preco || 'Preço a definir')}</em></label>`).join('')}
+    <button class="primario">Salvar plano</button></form>`,
+  seguranca: () => `<section><form novalidate><h3>Trocar senha</h3>${alerta}
+      ${senhaDe('atual', 'Senha atual', { auto: 'current-password' })}${senhaDe('nova', 'Senha nova', { medir: true })}
+      <button class="primario">Trocar senha</button></form></section>
+    <section><h3>Outros aparelhos</h3><p class="apoio">Encerra sua conta em todos os lugares, menos neste.</p>
+      <button type="button" class="contorno" id="sair-outros">Sair dos outros aparelhos</button></section>`,
+  conta: () => `<section><h3>Informações</h3><dl><dt>E-mail</dt><dd>${esc(usuario.email)}</dd><dt>Permissão</dt><dd>${usuario.admin ? 'Administração' : 'Equipe'}</dd>
+      ${usuario.criado_em ? `<dt>Conta criada em</dt><dd>${new Date(usuario.criado_em).toLocaleDateString('pt-BR')}</dd>` : ''}</dl></section>
+    <section><h3>Aparência</h3><p class="apoio">Vale para este navegador.</p><fieldset class="opcoes" aria-label="Aparência">
+      ${[['claro', 'Claro'], ['escuro', 'Noturno'], ['auto', 'Igual ao aparelho']].map(([k, t]) => `<label><input type="radio" name="tema" value="${k}" ${k === Tema.escolha ? 'checked' : ''}>${t}</label>`).join('')}</fieldset></section>
+    <section><form novalidate><h3>Excluir conta</h3><p class="apoio">Você perde o acesso e não dá para recuperar. Os pacientes e fisioterapeutas cadastrados continuam no sistema.</p>${alerta}
+      ${senhaDe('senha', 'Digite sua senha para confirmar', { auto: 'current-password' })}
+      <button class="primario">Excluir minha conta</button></form></section>`,
+};
+const ENVIOS = {
+  async dados(d) {
+    usuario = await api('PUT', '/conta', d);
+    mostrarQuem();
+    abrirAba('dados');
+    if (secao === 'usuarios') navegar();
+    avisar('Dados salvos');
+  },
+  async plano(d) { usuario = await api('PUT', '/conta/plano', d); avisar('Plano salvo'); },
+  async seguranca(d) { await api('PUT', '/senha', d); abrirAba('seguranca'); avisar('Senha trocada'); },
+  async conta(d) { await api('DELETE', '/conta', d); mostrarLogin(); avisar('Conta excluída'); },
+};
+
+function abrirAba(aba) {
+  $('.abas').innerHTML = Object.entries(ABAS).map(([k, t]) =>
+    `<button type="button" role="tab" id="aba-${k}" data-aba="${k}" aria-controls="painel-corpo" aria-selected="${k === aba}" tabindex="${k === aba ? 0 : -1}">${t}</button>`).join('');
+  const corpo = $('#painel-corpo');
+  corpo.setAttribute('aria-labelledby', `aba-${aba}`);
+  corpo.innerHTML = TELAS[aba]();
+  corpo.scrollTop = 0;
+  aoEnviar(corpo.querySelector('form'), ENVIOS[aba]);
+}
+$('.abas').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-aba]');
+  if (b) { abrirAba(b.dataset.aba); $(`#aba-${b.dataset.aba}`).focus(); }
+});
+$('.abas').addEventListener('keydown', ev => {
+  const passo = { ArrowRight: 1, ArrowLeft: -1 }[ev.key], ks = Object.keys(ABAS);
+  if (!passo) return;
+  ev.preventDefault();
+  const k = ks[(ks.indexOf(ev.target.dataset.aba) + passo + ks.length) % ks.length];
+  abrirAba(k);
+  $(`#aba-${k}`).focus();
+});
+$('#painel').addEventListener('click', async ev => {
+  if (ev.target === $('#painel')) return $('#painel').close(); // clique fora
+  if (ev.target.id !== 'sair-outros') return;
+  ev.target.disabled = true;
+  try { await api('POST', '/conta/sair-dos-outros'); avisar('Os outros aparelhos foram desconectados'); }
+  catch (e) { e.status === 401 ? sessaoTerminou(e) : avisar(e.message); }
+  ev.target.disabled = false;
+});
+$('#painel').addEventListener('close', () => $('#painel-corpo').replaceChildren());
+$('#minha-conta').onclick = () => { abrirAba('dados'); $('#painel').showModal(); $('#aba-dados').focus(); };
+
+/* ---------- Saída por inatividade ---------- */
+const vigia = criarVigia({
+  limite: SESSAO.limite * 60_000, aviso: SESSAO.aviso * 60_000,
+  aoAvisar: () => $('#inativo').showModal(),
+  aoEncerrar: async () => {
+    mostrarLogin(false, 'Sua sessão foi encerrada por falta de uso. Entre de novo');
+    try { await api('POST', '/sair'); } catch { /* sem rede: o servidor também expira a sessão */ }
+  },
+});
+for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => vigia.tocar(), { passive: true, capture: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) vigia.verificar(); });
+setInterval(() => vigia.verificar(), 5000);
+$('#continuar').onclick = () => $('#inativo').close();
+$('#inativo').addEventListener('close', () => { vigia.verificar(); vigia.continuar(); });
+
+/* ---------- Início ---------- */
+try {
+  const e = await api('GET', '/estado');
+  if (e.usuario) await abrirSistema(e.usuario); else mostrarLogin(e.primeiroAcesso);
+} catch (e) {
+  mostrarLogin(false, e.message);
+}

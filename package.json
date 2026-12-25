@@ -1,0 +1,21 @@
+{
+  "name": "fisioterapia",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sistema de cadastros para clínica de fisioterapia",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node scripts/servir.js",
+    "build": "node scripts/construir.js",
+    "test": "node --test testes/*.test.js",
+    "test:navegador": "npm run build && node --test testes/navegador/*.test.js",
+    "medir": "node scripts/medir.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  }
+}

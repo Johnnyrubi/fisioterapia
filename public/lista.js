@@ -1,0 +1,36 @@
+// Busca e filtro das listas. Cada cadastro é preparado uma vez só (indexar);
+// enquanto a pessoa digita, só se compara texto pronto (filtrar).
+import { formatar } from './cadastros.js';
+
+const colador = new Intl.Collator('pt-BR');
+export const simples = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Devolve as linhas em ordem alfabética: [{ linha, textos, tudo }]. */
+export function indexar(linhas, campos, dados = {}) {
+  const nomes = {};
+  for (const c of campos) if (c.tipo === 'ref') nomes[c.id] = new Map((dados[c.de] ?? []).map(x => [String(x.id), x.nome]));
+  return linhas.map(linha => {
+    const textos = {}, partes = [];
+    for (const c of campos) {
+      const v = linha[c.id];
+      if (c.tipo === 'senha' || c.tipo === 'caixa') continue;
+      const t = textos[c.id] = c.tipo === 'ref' ? nomes[c.id].get(String(v)) ?? '' : formatar(c.tipo, v);
+      if (t) partes.push(t);
+      if (v && (c.tipo === 'cpf' || c.tipo === 'telefone')) partes.push(v); // acha com ou sem pontuação
+    }
+    return { linha, textos, tudo: simples(partes.join('\n')) };
+  }).sort((a, b) => colador.compare(a.linha.nome, b.linha.nome));
+}
+
+export function filtrar(indice, busca = '', situacao = '') {
+  const termos = simples(busca).split(/\s+/).filter(Boolean);
+  if (!termos.length && !situacao) return indice;
+  return indice.filter(x => (!situacao || x.linha.situacao === situacao) && termos.every(t => x.tudo.includes(t)));
+}
+
+/** Quantos cadastros há em cada situação. */
+export function contar(indice, opcoes) {
+  const n = Object.fromEntries(opcoes.map(o => [o, 0]));
+  for (const { linha } of indice) if (Object.hasOwn(n, linha.situacao)) n[linha.situacao]++;
+  return n;
+}

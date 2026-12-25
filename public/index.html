@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leve Fisioterapia</title>
+<meta name="claude:search" content="Demonstração em português de um site de clínica de fisioterapia: telas de login e de criar conta em rosa bebê com logo e uma coluna de pétalas que se alinha, e sistema de cadastros de pacientes, fisioterapeutas e acessos, com busca, filtros com contagem, edição, exclusão, liberação de novas contas e saída por inatividade; painel lateral de conta. Tem modo claro e noturno. Dados fictícios.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<script src="tema.js"></script>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<main id="login" class="login">
+  <button type="button" class="tema"><svg class="lua" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500Z"/></svg><svg class="sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg></button>
+  <div class="painel">
+    <svg id="coluna" viewBox="0 0 600 940" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+    <p class="marca"><img src="logo.svg" alt=""><span><b data-nome></b><span data-ramo></span></span></p>
+  </div>
+  <div class="entrada">
+    <form id="form-entrar" novalidate hidden>
+      <h1>Entrar</h1>
+      <p class="apoio">Acesso da equipe da clínica</p>
+      <p class="alerta" role="alert" hidden></p>
+      <label for="e-email">E-mail</label>
+      <input id="e-email" name="email" type="email" autocomplete="username" required>
+      <label for="e-senha">Senha</label>
+      <div class="senha"><input id="e-senha" name="senha" type="password" autocomplete="current-password" required><button type="button" class="ver" aria-controls="e-senha">Mostrar</button></div>
+      <button class="primario">Entrar</button>
+      <p class="troca">Não tem conta? <button type="button" data-tela="cadastro">Criar conta</button></p>
+      <p class="nota">Esqueceu a senha? Fale com a administração da clínica.</p>
+    </form>
+    <form id="form-cadastro" novalidate hidden>
+      <h1>Criar conta</h1>
+      <p class="apoio">Para quem trabalha na clínica</p>
+      <p class="alerta" role="alert" hidden></p>
+      <label for="c-nome">Nome completo</label>
+      <input id="c-nome" name="nome" autocomplete="name">
+      <label for="c-email">E-mail</label>
+      <input id="c-email" name="email" type="email" autocomplete="username">
+      <label for="c-telefone">Celular ou telefone, com DDD</label>
+      <input id="c-telefone" name="telefone" type="tel" autocomplete="tel-national" placeholder="(11) 98765-4321">
+      <label for="c-senha">Senha</label>
+      <div class="senha"><input id="c-senha" name="senha" type="password" autocomplete="new-password" data-medir><button type="button" class="ver" aria-controls="c-senha">Mostrar</button></div>
+      <label for="c-confirmar">Repita a senha</label>
+      <div class="senha"><input id="c-confirmar" name="confirmar" type="password" autocomplete="new-password"><button type="button" class="ver" aria-controls="c-confirmar">Mostrar</button></div>
+      <div id="bloco-codigo" hidden>
+        <label for="c-codigo">Código do primeiro acesso</label>
+        <input id="c-codigo" name="codigo" autocomplete="off">
+        <p class="dica">Aparece no terminal onde o servidor foi iniciado</p>
+      </div>
+      <button class="primario">Criar conta</button>
+      <p class="troca" id="volta-login">Já tem conta? <button type="button" data-tela="entrar">Entrar</button></p>
+    </form>
+    <form id="form-codigo" novalidate hidden>
+      <h1>Confirme seu e-mail</h1>
+      <p class="apoio">Digite o código de 6 números enviado para <b id="para"></b></p>
+      <p class="alerta" role="alert" hidden></p>
+      <label for="k-codigo">Código</label>
+      <input id="k-codigo" name="codigo" class="numeros" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+      <button class="primario">Confirmar e-mail</button>
+      <p class="troca">Não chegou? Veja o spam ou <button type="button" id="reenviar">Enviar outro código</button></p>
+      <p class="troca"><button type="button" data-tela="cadastro">Corrigir meus dados</button></p>
+    </form>
+    <p id="aviso-demo" class="nota" hidden></p>
+  </div>
+</main>
+
+<div id="sistema" class="sistema" hidden>
+  <header>
+    <p class="marca"><img src="logo.svg" alt=""><span><b data-nome></b><span data-ramo></span></span></p>
+    <nav id="menu" aria-label="Cadastros"></nav>
+    <div class="conta"><button type="button" class="tema"><svg class="lua" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500Z"/></svg><svg class="sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg></button><button type="button" id="minha-conta" aria-haspopup="dialog"><span class="avatar" aria-hidden="true"></span><span id="quem"></span><span class="so-leitor">, abrir minha conta</span></button><button type="button" id="sair">Sair</button></div>
+  </header>
+  <main id="conteudo"></main>
+</div>
+
+<dialog id="ficha" class="lateral" aria-labelledby="ficha-titulo"></dialog>
+<dialog id="painel" class="lateral" aria-labelledby="painel-titulo">
+  <div class="cabeca">
+    <span class="avatar" aria-hidden="true"></span>
+    <div><h2 id="painel-titulo">Minha conta</h2><p id="painel-email"></p></div>
+    <button type="button" data-fechar>Fechar</button>
+  </div>
+  <div class="abas" role="tablist" aria-label="Configurações da conta"></div>
+  <div id="painel-corpo" role="tabpanel" tabindex="-1"></div>
+</dialog>
+<dialog id="confirma" class="pequeno" aria-labelledby="confirma-titulo"></dialog>
+<dialog id="inativo" class="pequeno" aria-labelledby="inativo-titulo">
+  <h2 id="inativo-titulo">Você ainda está aí?</h2>
+  <p>Para proteger os dados dos pacientes, a sessão será encerrada em instantes. O que não foi salvo se perde.</p>
+  <div class="rodape"><button type="button" class="primario" id="continuar">Continuar no sistema</button></div>
+</dialog>
+<p id="aviso" class="aviso" role="status"></p>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

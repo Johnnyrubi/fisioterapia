@@ -1,0 +1,113 @@
+// Percorre as telas em um Chromium de verdade, com os cabeçalhos de segurança ligados.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { criarServidor } from '../../scripts/servir.js';
+
+const srv = criarServidor(fileURLToPath(new URL('../../dist', import.meta.url)));
+let nav, base;
+test.before(async () => {
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  base = `http://127.0.0.1:${srv.address().port}/`;
+  nav = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+});
+test.after(async () => { await nav?.close(); srv.close(); });
+
+/** Abre uma página limpa; o teste falha se houver erro no console (a CSP também acusa ali). */
+const caso = (nome, fn, opcoes) => test(nome, { timeout: 30_000 }, async () => {
+  const ctx = await nav.newContext(opcoes), pg = await ctx.newPage(), problemas = [];
+  pg.setDefaultTimeout(5000);
+  pg.on('pageerror', e => problemas.push(e.message));
+  pg.on('console', m => { if (m.type() === 'error') problemas.push(m.text()); });
+  await pg.clock.install();
+  await pg.goto(base);
+  await fn(pg);
+  assert.deepEqual(problemas, []);
+  await ctx.close();
+});
+const entrar = async pg => { await pg.click('#form-entrar .primario'); await pg.waitForSelector('#lista table'); };
+const nomes = pg => pg.locator('#lista tbody tr td:first-child').allInnerTexts();
+
+caso('entra, busca, filtra e abre "Todos" de novo', async pg => {
+  await entrar(pg);
+  assert.equal((await nomes(pg)).length, 6);
+  await pg.fill('#busca', 'livia');
+  await pg.waitForFunction(() => document.querySelectorAll('#lista tbody tr').length === 1);
+  await pg.fill('#busca', '');
+  await pg.click('[data-filtro="Alta"]');
+  assert.deepEqual(await nomes(pg), ['Sérgio Tavares']);
+  await pg.click('[data-filtro=""]');
+  assert.equal((await nomes(pg)).length, 6);
+});
+caso('texto com HTML aparece como texto, nunca como código', async pg => {
+  await entrar(pg);
+  const mau = '<img src=x onerror="window.invadido=1">';
+  await pg.click('[data-acao=novo]');
+  await pg.fill('#f-nome', mau);
+  await pg.fill('#f-nascimento', '1990-01-01');
+  await pg.fill('#f-telefone', '11987654321');
+  await pg.fill('#f-queixa', mau);
+  await pg.click('#ficha .primario');
+  await pg.waitForFunction(() => document.querySelectorAll('#lista tbody tr').length === 7);
+  assert.ok((await nomes(pg)).some(n => n.includes(mau)));
+  await pg.click(`[aria-label^="Excluir <img"]`);
+  assert.ok((await pg.innerText('#confirma')).includes(mau));
+  assert.equal(await pg.locator('#lista img, #confirma img').count(), 0);
+  assert.equal(await pg.evaluate(() => window.invadido), undefined);
+});
+caso('conta nova espera a liberação da administração', async pg => {
+  await pg.click('#form-entrar [data-tela=cadastro]');
+  for (const [k, v] of Object.entries({ nome: 'Bia Reis', email: 'bia@clinica.com', telefone: '11987654321', senha: 'Vento&Mar-1987', confirmar: 'Vento&Mar-1987' })) await pg.fill(`#c-${k}`, v);
+  await pg.click('#form-cadastro .primario');
+  await pg.fill('#k-codigo', '123456');
+  await pg.click('#form-codigo .primario');
+  await pg.waitForSelector('.alerta.boa');
+  assert.ok(await pg.locator('#sistema').isHidden());
+  await entrar(pg);
+  await pg.click('#menu a[href="#usuarios"]');
+  await pg.click('[data-acao=liberar]');
+  await pg.click('#confirma .primario');
+  await pg.waitForFunction(() => !document.querySelector('[data-acao=liberar]'));
+});
+caso('ficha alterada pergunta antes de fechar; ficha intacta fecha direto', async pg => {
+  await entrar(pg);
+  await pg.click('[data-acao=novo]');
+  await pg.keyboard.press('Escape');
+  assert.ok(await pg.locator('#ficha').isHidden());
+  await pg.click('[data-acao=novo]');
+  await pg.fill('#f-nome', 'Rascunho');
+  await pg.keyboard.press('Escape');
+  await pg.click('#confirma [data-fechar]');
+  assert.equal(await pg.inputValue('#f-nome'), 'Rascunho');
+  await pg.click('#ficha [data-fechar]');
+  await pg.click('#confirma .primario');
+  assert.ok(await pg.locator('#ficha').isHidden());
+});
+caso('sem uso, avisa e depois sai, sem deixar dados na página', async pg => {
+  await entrar(pg);
+  await pg.clock.runFor(14 * 60_000 + 5000);
+  await pg.waitForSelector('#inativo[open]');
+  await pg.click('#continuar');
+  await pg.clock.runFor(60_000);
+  assert.ok(await pg.locator('#sistema').isVisible());
+  await pg.clock.runFor(15 * 60_000);
+  await pg.waitForSelector('#form-entrar', { state: 'visible' });
+  assert.equal(await pg.locator('#conteudo').innerHTML(), '');
+});
+caso('endereço estranho na barra não quebra a tela', async pg => {
+  await entrar(pg);
+  await pg.evaluate(() => { location.hash = 'constructor'; });
+  await pg.waitForTimeout(100);
+  assert.equal(await pg.innerText('#conteudo h1'), 'Pacientes');
+});
+for (const largura of [320, 390, 768, 1280])
+  caso(`nada vaza para o lado em ${largura}px`, async pg => {
+    const sobra = () => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(await sobra() <= 0);
+    await entrar(pg);
+    for (const h of ['pacientes', 'profissionais', 'usuarios']) {
+      await pg.click(`#menu a[href="#${h}"]`);
+      assert.ok(await sobra() <= 0, h);
+    }
+  }, { viewport: { width: largura, height: 800 } });
