@@ -101,8 +101,15 @@ caso('endereço estranho na barra não quebra a tela', async pg => {
   await pg.waitForTimeout(100);
   assert.equal(await pg.innerText('#conteudo h1'), 'Pacientes');
 });
-for (const largura of [320, 390, 768, 1280])
-  caso(`nada vaza para o lado em ${largura}px`, async pg => {
+// Com a fonte do site e também com uma substituta mais larga, vista enquanto a do site não carrega.
+for (const largura of [320, 390, 768, 1280]) for (const larga of [false, true])
+  caso(`nada vaza para o lado em ${largura}px${larga ? ', com fonte mais larga' : ''}`, async pg => {
+    if (larga) await pg.evaluate(() => {
+      const folha = new CSSStyleSheet(); // não esbarra na CSP
+      folha.replaceSync('body { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: .03em; }');
+      document.adoptedStyleSheets = [folha];
+    });
+    else await pg.evaluate(() => document.fonts.ready);
     const sobra = () => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(await sobra() <= 0);
     await entrar(pg);
