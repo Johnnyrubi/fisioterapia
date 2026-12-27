@@ -30,6 +30,23 @@ export const CADASTROS = {
     ],
     colunas: ['nome', 'crefito', 'especialidade', 'telefone', 'situacao'],
   },
+  // "quando" mostra e valida o campo só naquela modalidade. Valores ficam guardados em centavos.
+  servicos: {
+    titulo: 'Serviços', um: 'serviço', filtro: 'modalidade',
+    campos: [
+      { id: 'modalidade', rotulo: 'Modalidade', tipo: 'opcao', opcoes: ['Consulta', 'Sessão', 'Plano'], obrigatorio: true, largo: true },
+      { id: 'nome', rotulo: 'Nome do serviço', tipo: 'texto', obrigatorio: true, unico: true, largo: true },
+      { id: 'valor', rotulo: 'Valor', tipo: 'dinheiro', obrigatorio: true, quando: { modalidade: ['Consulta', 'Sessão'] }, ajuda: 'Cobrado a cada atendimento' },
+      { id: 'frequencia', rotulo: 'Frequência', tipo: 'opcao', opcoes: ['2 vezes na semana', '4 vezes na semana'], obrigatorio: true, quando: { modalidade: ['Plano'] } },
+      { id: 'renovacao', rotulo: 'Renovação', tipo: 'opcao', opcoes: ['Automática', 'Manual'], obrigatorio: true, quando: { modalidade: ['Plano'] }, ajuda: 'O que acontece quando o período pago termina' },
+      { id: 'valor_mensal', rotulo: 'Pagamento mensal', tipo: 'dinheiro', quando: { modalidade: ['Plano'] }, ajuda: 'Preencha pelo menos uma forma de pagamento' },
+      { id: 'valor_trimestral', rotulo: 'Pagamento trimestral', tipo: 'dinheiro', quando: { modalidade: ['Plano'] }, ajuda: 'Valor total dos 3 meses' },
+      { id: 'valor_anual', rotulo: 'Pagamento anual', tipo: 'dinheiro', quando: { modalidade: ['Plano'] }, ajuda: 'Valor total dos 12 meses' },
+      { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Ativo', 'Inativo'], obrigatorio: true, ajuda: 'Inativo deixa de ser oferecido, sem apagar o cadastro' },
+    ],
+    colunas: ['nome', 'modalidade', 'valor', 'situacao'],
+    aoMenosUm: { campos: ['valor_mensal', 'valor_trimestral', 'valor_anual'], quando: { modalidade: ['Plano'] }, erro: 'Preencha o valor de pelo menos uma forma de pagamento' },
+  },
 };
 
 // Dados que cada pessoa edita em Minha conta.
@@ -83,6 +100,20 @@ export function cpfValido(v) {
   return dv(9) === +d[9] && dv(10) === +d[10];
 }
 
+/** Lê "1.234,56", "R$ 300" ou "300.50" e devolve centavos como texto. Vazio se não entender. */
+export function lerDinheiro(v) {
+  const s = String(v).replace(/^R\$/, '').trim();
+  let m;
+  if ((m = /^(\d{1,3}(?:\.\d{3})+|\d{1,6})(?:,(\d{1,2}))?$/.exec(s)) || (m = /^(\d{1,6})\.(\d{1,2})$/.exec(s))) {
+    const centavos = Number(m[1].replaceAll('.', '')) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+    if (centavos <= 99_999_999) return String(centavos);
+  }
+  return '';
+}
+
+/** O campo vale para estes dados? Campos com "quando" dependem de outro campo. */
+export const seAplica = (c, dados) => !c.quando || Object.entries(c.quando).every(([k, aceitos]) => aceitos.includes(dados?.[k]));
+
 function dataValida(v) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;
@@ -91,16 +122,25 @@ function dataValida(v) {
 }
 
 /** Confere e normaliza um cadastro. Devolve { valores, erros }. */
-export const validar = (tipo, dados) => validarCampos(CADASTROS[tipo].campos, dados);
+export function validar(tipo, dados) {
+  const { campos, aoMenosUm: um } = CADASTROS[tipo], r = validarCampos(campos, dados);
+  if (um && seAplica(um, r.valores) && !um.campos.some(id => r.valores[id] || r.erros[id])) r.erros[um.campos[0]] = um.erro;
+  return r;
+}
 export function validarCampos(campos, dados) {
   const valores = {}, erros = {};
   for (const c of campos) {
+    if (!seAplica(c, valores)) { valores[c.id] = ''; continue; }
     let v = c.tipo === 'area' ? limpar(dados?.[c.id]) : umaLinha(dados?.[c.id]);
     if (c.maiusculas) v = v.toUpperCase();
     if (!v && c.obrigatorio) erros[c.id] = `Preencha: ${c.rotulo.toLowerCase()}`;
     if (v.length > (c.tipo === 'area' ? 4000 : 200)) erros[c.id] = 'Texto longo demais';
     if (v && c.tipo === 'cpf') {
       if (cpfValido(v)) v = digitos(v); else erros[c.id] = 'CPF inválido. Confira os 11 números';
+    }
+    if (v && c.tipo === 'dinheiro') {
+      const centavos = lerDinheiro(v);
+      if (centavos) v = centavos; else erros[c.id] = 'Valor inválido. Exemplo: 150,00';
     }
     if (v && c.tipo === 'telefone') {
       v = digitos(v);
@@ -137,8 +177,20 @@ export function erroSenha(s, nome, email) {
 }
 export const medirSenha = (s, nome, email) => forcaSenha(s, pessoais(nome, email));
 
+const reais = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** Preços de um serviço: [{ valor, periodo, porMes }]. "porMes" compara trimestre e ano com o mês. */
+export function precos(s) {
+  const f = c => formatar('dinheiro', String(c));
+  if (s.modalidade !== 'Plano') return [{ valor: f(s.valor), periodo: s.modalidade === 'Sessão' ? 'por sessão' : 'por consulta', porMes: '' }];
+  return [['valor_mensal', 'por mês', 1], ['valor_trimestral', 'por trimestre', 3], ['valor_anual', 'por ano', 12]]
+    .filter(([id]) => s[id])
+    .map(([id, periodo, meses]) => ({ valor: f(s[id]), periodo, porMes: meses > 1 ? f(Math.round(s[id] / meses)) : '' }));
+}
+
 export function formatar(tipo, v) {
   if (!v) return '';
+  if (tipo === 'dinheiro') return /^\d+$/.test(v) ? reais.format(v / 100) : v;
   if (tipo === 'cpf') return v.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
   if (tipo === 'telefone') return v.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
   return v;

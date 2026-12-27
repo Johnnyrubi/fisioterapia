@@ -21,6 +21,7 @@ As regras em `public/api.js` são uma simulação: quem abre o navegador consegu
 - [ ] Expirar a sessão por inatividade também no servidor.
 - [ ] Limitar tentativas de login e de código, por conta e por IP.
 - [ ] No cadastro público, não revelar se um e-mail ou telefone já existe.
+- [ ] Usar sempre o preço guardado no servidor, nunca um valor de cobrança enviado pelo navegador.
 - [ ] Consultas ao banco sempre com parâmetros.
 - [ ] Registrar quem viu, alterou ou excluiu cada paciente.
 - [ ] Cópias de segurança cifradas e com restauração testada.

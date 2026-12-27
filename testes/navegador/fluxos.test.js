@@ -70,6 +70,31 @@ caso('conta nova espera a liberação da administração', async pg => {
   await pg.click('#confirma .primario');
   await pg.waitForFunction(() => !document.querySelector('[data-acao=liberar]'));
 });
+caso('serviço: a ficha muda com a modalidade e o plano exige uma forma de pagamento', async pg => {
+  await entrar(pg);
+  await pg.click('#menu a[href="#servicos"]');
+  await pg.click('[data-filtro="Plano"]');
+  assert.equal(await pg.locator('#lista tbody tr').count(), 2);
+  await pg.click('[data-acao=novo]');
+  assert.ok(await pg.locator('#f-valor').isVisible());
+  assert.ok(await pg.locator('#f-valor_mensal').isHidden());
+  await pg.fill('#f-valor', '999');
+  await pg.selectOption('#f-modalidade', 'Plano');
+  assert.ok(await pg.locator('#f-valor').isHidden());
+  await pg.fill('#f-nome', 'Plano postura');
+  await pg.click('#ficha .primario');
+  assert.match(await pg.innerText('#f-valor_mensal-erro'), /pelo menos uma/);
+  await pg.fill('#f-valor_trimestral', '1.500,00');
+  await pg.click('#ficha .primario');
+  const linha = pg.locator('#lista tr', { hasText: 'Plano postura' });
+  const texto = (await linha.innerText()).replace(/\s+/g, ' ');
+  assert.match(texto, /R\$ 1\.500,00 por trimestre equivale a R\$ 500,00 por mês/);
+  assert.doesNotMatch(texto, /999/);
+  await linha.locator('[data-acao=editar]').click();
+  await pg.click('#ficha .primario'); // salvar sem mudar nada mantém o valor
+  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  assert.match((await linha.innerText()).replace(/\s+/g, ' '), /R\$ 1\.500,00 por trimestre/);
+});
 caso('ficha alterada pergunta antes de fechar; ficha intacta fecha direto', async pg => {
   await entrar(pg);
   await pg.click('[data-acao=novo]');
@@ -113,7 +138,7 @@ for (const largura of [320, 390, 768, 1280]) for (const larga of [false, true])
     const sobra = () => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(await sobra() <= 0);
     await entrar(pg);
-    for (const h of ['pacientes', 'profissionais', 'usuarios']) {
+    for (const h of ['pacientes', 'profissionais', 'servicos', 'usuarios']) {
       await pg.click(`#menu a[href="#${h}"]`);
       assert.ok(await sobra() <= 0, h);
     }

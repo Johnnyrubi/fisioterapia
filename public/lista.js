@@ -22,15 +22,15 @@ export function indexar(linhas, campos, dados = {}) {
   }).sort((a, b) => colador.compare(a.linha.nome, b.linha.nome));
 }
 
-export function filtrar(indice, busca = '', situacao = '') {
+export function filtrar(indice, busca = '', opcao = '', campo = 'situacao') {
   const termos = simples(busca).split(/\s+/).filter(Boolean);
-  if (!termos.length && !situacao) return indice;
-  return indice.filter(x => (!situacao || x.linha.situacao === situacao) && termos.every(t => x.tudo.includes(t)));
+  if (!termos.length && !opcao) return indice;
+  return indice.filter(x => (!opcao || x.linha[campo] === opcao) && termos.every(t => x.tudo.includes(t)));
 }
 
-/** Quantos cadastros há em cada situação. */
-export function contar(indice, opcoes) {
+/** Quantos cadastros há em cada opção de um campo. */
+export function contar(indice, opcoes, campo = 'situacao') {
   const n = Object.fromEntries(opcoes.map(o => [o, 0]));
-  for (const { linha } of indice) if (Object.hasOwn(n, linha.situacao)) n[linha.situacao]++;
+  for (const { linha } of indice) if (Object.hasOwn(n, linha[campo])) n[linha[campo]]++;
   return n;
 }

@@ -1,6 +1,6 @@
 import { api, demonstracao } from './api.js';
 import { PLANOS } from './planos.js';
-import { CADASTROS, CAMPOS_CONTA, formatar, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
+import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
 import { CLINICA, SESSAO } from './config.js';
 import { criarColuna } from './coluna.js';
 import { indexar, filtrar, contar, simples } from './lista.js';
@@ -11,7 +11,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const PAGINA = 50;
 
 let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [];
-const dados = { pacientes: [], profissionais: [], usuarios: [] };
+const dados = { pacientes: [], profissionais: [], servicos: [], usuarios: [] };
 
 document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
 document.querySelectorAll('[data-nome]').forEach(e => { e.textContent = CLINICA.nome; });
@@ -296,15 +296,15 @@ const ACESSOS = { titulo: 'Acessos', um: 'acesso', colunas: ['nome', 'email', 't
 const def = () => CADASTROS[secao] ?? ACESSOS;
 
 function desenharSecao() {
-  const d = def(), situacoes = d.campos.find(c => c.id === 'situacao')?.opcoes;
+  const d = def(), campoFiltro = d.campos.find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
   indice = indexar(dados[secao], d.campos, dados);
-  const quantos = situacoes && contar(indice, situacoes);
+  const quantos = opcoes && contar(indice, opcoes, campoFiltro.id);
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
   $('#conteudo').innerHTML = `
     <div class="topo"><h1>${d.titulo}</h1><button class="primario" data-acao="novo">Cadastrar ${d.um}</button></div>
     <div class="filtros" ${indice.length ? '' : 'hidden'}>
-      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome, telefone ou outro dado">
-      ${situacoes ? `<div class="situacoes" role="group" aria-label="Filtrar por situação">${chip('', 'Todos', indice.length)}${situacoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
+      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${d.campos.some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
+      ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
     </div>
     <p class="contagem" role="status"></p><div id="lista"></div>`;
   $('#busca').value = busca;
@@ -316,6 +316,10 @@ function celula(c, x) {
   if (c.id === 'admin') return !l.admin && l.aprovado === false ? '<span class="situacao aguardando">Aguardando liberação</span>' : l.admin ? 'Administração' : 'Equipe';
   if (c.id === 'situacao') return `<span class="situacao ${simples(l.situacao).split(' ')[0].replace(/\W/g, '')}">${t}</span>`;
   if (c.id === 'nome' && secao === 'pacientes' && !l.termo) return `${t} <span class="falta">Falta o termo assinado</span>`;
+  if (secao === 'servicos' && c.id === 'nome' && l.modalidade === 'Plano')
+    return `${t} <span class="detalhe">${esc(l.frequencia)}, renovação ${esc(l.renovacao.toLowerCase())}</span>`;
+  if (secao === 'servicos' && c.id === 'valor') return `<span class="precos">${precos(l).map(p =>
+    `<span><b>${esc(p.valor)}</b> ${p.periodo}${p.porMes ? ` <small>equivale a ${esc(p.porMes)} por mês</small>` : ''}</span>`).join('')}</span>`;
   return t;
 }
 function acoes(l) {
@@ -332,7 +336,7 @@ function desenharLista() {
     $('#lista').innerHTML = `<div class="vazio"><p>Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro para começar.</p></div>`;
     return;
   }
-  const achados = filtrar(indice, busca, filtro);
+  const achados = filtrar(indice, busca, filtro, d.filtro);
   $('.contagem').textContent = achados.length > limite
     ? `Mostrando ${limite} de ${achados.length} cadastros`
     : `${achados.length} ${achados.length === 1 ? 'cadastro' : 'cadastros'}`;
@@ -388,9 +392,9 @@ function campo(c, v = '') {
   else if (c.tipo === 'senha') corpo = `<div class="senha"><input type="password" ${attrs} autocomplete="${c.auto ?? 'new-password'}" ${c.medir ? 'data-medir' : ''}><button type="button" class="ver" aria-controls="${id}">Mostrar</button></div>`;
   else {
     const tipo = { data: 'date', email: 'email', telefone: 'tel' }[c.tipo] ?? 'text';
-    corpo = `<input type="${tipo}" ${attrs} ${c.tipo === 'cpf' ? 'inputmode="numeric"' : ''} maxlength="200" autocomplete="off" value="${esc(formatar(c.tipo, v))}">`;
+    corpo = `<input type="${tipo}" ${attrs} ${{ cpf: 'inputmode="numeric"', dinheiro: 'inputmode="decimal" placeholder="R$ 0,00"' }[c.tipo] ?? ''} maxlength="200" autocomplete="off" value="${esc(formatar(c.tipo, v))}">`;
   }
-  return `<div class="${c.largo ? 'largo' : ''}">${rot}${corpo}${ajuda}</div>`;
+  return `<div class="${c.largo ? 'largo' : ''}" data-campo="${c.id}">${rot}${corpo}${ajuda}</div>`;
 }
 
 function formulario(titulo, botao, campos, valores, acao) {
@@ -400,6 +404,14 @@ function formulario(titulo, botao, campos, valores, acao) {
     <div class="rodape"><button type="button" data-fechar>Cancelar</button><button class="primario">${botao}</button></div></form>`;
   aoEnviar(dlg.querySelector('form'), async d => { await acao(d); if (dlg.open) dlg.close(); });
   dlg.showModal();
+  // Mostra só os campos da modalidade escolhida. Campo escondido fica desligado e não é enviado.
+  const form = dlg.querySelector('form'), dependentes = campos.filter(c => c.quando);
+  const ajustar = () => {
+    const agora = Object.fromEntries(new FormData(form));
+    for (const c of dependentes) form.elements[c.id].disabled = form.querySelector(`[data-campo="${c.id}"]`).hidden = !seAplica(c, agora);
+  };
+  ajustar();
+  if (dependentes.length) form.addEventListener('change', ajustar);
   fichaInicial = retrato();
   dlg.querySelector('input, select').focus();
 }

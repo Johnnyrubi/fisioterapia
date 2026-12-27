@@ -158,6 +158,10 @@ nav a[aria-current] { background: var(--folha); color: var(--framboesa); }
 .situacoes [aria-pressed=true] b { color: inherit; }
 .falta { display: block; width: fit-content; color: var(--erro); font-size: 15px; font-weight: 500; }
 .mais { text-align: center; }
+.detalhe { display: block; color: var(--suave); font-size: 15px; font-weight: 400; }
+.precos { display: grid; gap: 4px; }
+.precos b { font-weight: 600; }
+.precos small { color: var(--suave); font-size: 15px; white-space: nowrap; }
 .contagem { color: var(--suave); margin-bottom: 8px; }
 table { width: 100%; border-collapse: collapse; background: var(--folha); border-radius: 20px; overflow: hidden; }
 th, td { text-align: left; padding: 14px 18px; vertical-align: middle; overflow-wrap: anywhere; }

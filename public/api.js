@@ -30,7 +30,15 @@ function errou(chave) {
 }
 const p = (id, nome, nascimento, telefone, queixa, profissional_id, situacao, convenio = '', termo = '1') =>
   ({ id, nome, nascimento, telefone, queixa, profissional_id, situacao, convenio, cpf: '', email: '', observacoes: '', termo });
+const s = (id, modalidade, nome, v) => ({ id, modalidade, nome, valor: '', frequencia: '', renovacao: '', valor_mensal: '', valor_trimestral: '', valor_anual: '', situacao: 'Ativo', ...v });
 const banco = {
+  servicos: [
+    s(31, 'Consulta', 'Avaliação inicial', { valor: '18000' }),
+    s(32, 'Consulta', 'Consulta de retorno', { valor: '12000' }),
+    s(33, 'Sessão', 'Sessão individual', { valor: '11000' }),
+    s(34, 'Plano', 'Plano 2 vezes', { frequencia: '2 vezes na semana', renovacao: 'Automática', valor_mensal: '64000', valor_trimestral: '180000', valor_anual: '660000' }),
+    s(35, 'Plano', 'Plano 4 vezes', { frequencia: '4 vezes na semana', renovacao: 'Automática', valor_mensal: '112000', valor_trimestral: '315000', valor_anual: '1140000' }),
+  ],
   usuarios: [eu],
   profissionais: [
     { id: 1, nome: 'Helena Duarte', crefito: '000001-F', especialidade: 'Ortopedia e coluna', telefone: '11900000001', email: '', situacao: 'Atendendo' },
@@ -134,7 +142,7 @@ export async function api(metodo, rota, corpo = {}) {
   if (nome === 'pacientes' && valores.profissional_id && !banco.profissionais.some(x => String(x.id) === valores.profissional_id))
     erros.profissional_id = 'Escolha uma opção da lista';
   for (const c of unicos)
-    if (valores[c.id] && lista.some(l => l.id !== +id && l[c.id] === valores[c.id])) erros[c.id] ??= `Já existe cadastro com este ${c.rotulo}`;
+    if (valores[c.id] && lista.some(l => l.id !== +id && l[c.id] === valores[c.id])) erros[c.id] ??= `Já existe cadastro com este ${c.rotulo === c.rotulo.toUpperCase() ? c.rotulo : c.rotulo.toLowerCase()}`;
   conferir(erros);
   const item = { id: id ? +id : ++proximo, ...valores };
   if (nome === 'usuarios') { senhas[item.id] = item.senha; delete item.senha; Object.assign(item, novoPerfil(), { admin: !!corpo.admin, aprovado: true }); }
