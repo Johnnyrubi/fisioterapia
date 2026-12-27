@@ -173,6 +173,9 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 600; color:
 .conteudo-doc { padding: 28px 32px 40px; display: grid; gap: 16px; }
 .conteudo-doc img { width: 100%; border-radius: 16px; background: var(--neutro); }
 .corrido { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+.convite { margin-top: 20px; }
+.convite b { user-select: all; font-size: 20px; }
+.convite span { display: block; color: var(--suave); font-size: 15px; }
 .mes { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
 .mes h2 { margin: 0; font-size: 22px; font-weight: 600; min-width: 9.5em; text-align: center; }
 .mes .contorno { margin: 0; width: 48px; padding: 0; font-size: 22px; }

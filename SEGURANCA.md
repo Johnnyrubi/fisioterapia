@@ -1,34 +1,24 @@
 # Segurança
 
-## O que o site já faz
+## O que já está feito
 
-- Conta criada pela própria pessoa não vê nada até a administração liberar em Acessos.
-- Sessão encerrada após 15 minutos sem uso, com aviso um minuto antes.
-- Todo texto digitado é escapado antes de aparecer na tela.
-- CSP restrita, sem `unsafe-inline`: só roda o código do próprio site.
-- Nenhum recurso de terceiros e nenhuma dependência em produção.
+- **Uma porta só.** Os papéis do navegador não têm direito nenhum sobre as tabelas, e a segurança por linha está ligada em todas. Só a função `api` acessa, depois de conferir a sessão e a permissão.
+- **Clínicas separadas.** Toda consulta filtra pela clínica de quem pede, e as chaves do banco impedem ligar cadastros de clínicas diferentes.
+- **Entrada controlada.** Pedir uma conta exige o código da clínica, e a conta só funciona depois de liberada. O código da primeira administração vale uma vez.
+- **Fotos privadas.** Abrem só por link assinado, de 5 minutos (miniaturas, 1 hora). São refeitas no navegador e limpas de novo no servidor. Foto excluída sai do armazenamento.
+- **Termo obrigatório** para guardar fotos.
+- **Registro** de quem cadastrou, alterou, abriu documento ou excluiu, na tabela `auditoria`.
+- **Sessão** encerrada após 15 minutos sem uso e guardada só na aba aberta.
+- **CSP restrita**, sem `unsafe-inline` e sem recursos de terceiros.
+- Senhas ficam com o Supabase Auth, nunca nas nossas tabelas.
 
-## O que só o servidor pode garantir
+## O que falta antes de pacientes reais
 
-As regras em `public/api.js` são uma simulação: quem abre o navegador consegue contorná-las. O servidor precisa repetir cada uma. `testes/api.test.js` mostra o comportamento esperado.
-
-- [ ] Conferir sessão e permissão em **toda** rota, e recusar contas com `aprovado: false`.
-- [ ] `POST /cadastro/confirmar` devolver `{ pendente: true }`, sem abrir sessão.
-- [ ] `POST /usuarios/:id/liberar`, só para a administração.
-- [ ] Ignorar `admin` e `aprovado` enviados no cadastro público.
-- [ ] Senhas com Argon2id ou scrypt.
-- [ ] Sessão em cookie `HttpOnly; Secure; SameSite=Lax` e proteção contra CSRF.
-- [ ] Expirar a sessão por inatividade também no servidor.
-- [ ] Limitar tentativas de login e de código, por conta e por IP.
-- [ ] No cadastro público, não revelar se um e-mail ou telefone já existe.
-- [ ] Usar sempre o preço guardado no servidor, nunca um valor de cobrança enviado pelo navegador.
-- [ ] Finanças só para a administração, e registro de quem deu baixa ou desfez cada recebimento.
-- [ ] Gerar as cobranças da renovação automática em uma tarefa diária, sem repetir o mesmo vencimento.
-- [ ] Guardar as fotos em armazenamento privado e cifrado, com endereços assinados e de curta duração.
-- [ ] Refazer cada foto também no servidor: conferir o conteúdo, limitar tamanho e retirar os metadados.
-- [ ] Guardar as versões anteriores dos textos e definir com a clínica por quanto tempo manter os documentos.
-- [ ] Consultas ao banco sempre com parâmetros.
-- [ ] Registrar quem viu, alterou ou excluiu cada paciente.
-- [ ] Cópias de segurança cifradas e com restauração testada.
-
-Dados de saúde são dados pessoais sensíveis na LGPD. Antes de usar com pacientes reais, faça uma avaliação de segurança do servidor.
+- [ ] Desligar os cadastros abertos no Supabase (Authentication, Sign In / Providers, "Allow new users to sign up"). O site não depende deles.
+- [ ] Verificação em duas etapas nas contas do Supabase, Vercel e GitHub.
+- [ ] Planos pagos: o gratuito do Supabase pausa sem uso e não tem backup diário. O gratuito do Vercel não permite uso comercial.
+- [ ] Segunda cópia das fotos. O backup do Supabase não inclui arquivos.
+- [ ] Limite de tentativas de login por conta. Hoje vale o limite do Supabase, por endereço de internet.
+- [ ] Recuperação de senha por e-mail.
+- [ ] Guardar as versões anteriores dos textos clínicos e definir por quanto tempo manter os documentos.
+- [ ] Revisão de segurança por outra pessoa e revisão jurídica da LGPD: contrato com os fornecedores, termo com uso de imagem e plano para incidentes.

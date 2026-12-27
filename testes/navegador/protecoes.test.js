@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { criarServidor } from '../../scripts/servir.js';
 
 test('CSP barra script injetado, envio de dados para fora e uso dentro de outro site', { timeout: 30_000 }, async () => {
-  const srv = criarServidor(fileURLToPath(new URL('../../dist', import.meta.url)));
+  const srv = criarServidor(fileURLToPath(new URL('../../dist-demo', import.meta.url)));
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
   const nav = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
   try {

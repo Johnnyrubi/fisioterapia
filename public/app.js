@@ -94,7 +94,9 @@ function mostrarTela(nome, mensagem = '') {
   const f = FORMS[nome];
   mostrarErros(f, mensagem ? new Error(mensagem) : null);
   if (nome === 'cadastro') {
-    $('#bloco-codigo').hidden = !primeiro;
+    $('#bloco-codigo').hidden = !!demonstracao && !primeiro;
+    $('#bloco-codigo label').textContent = primeiro ? 'Código do primeiro acesso' : 'Código da clínica';
+    $('#bloco-codigo .dica').textContent = primeiro ? 'Está no Supabase, na tabela clinicas, coluna codigo_admin' : 'Peça para a administração. Aparece em Acessos';
     $('#volta-login').hidden = primeiro;
     f.querySelector('h1').textContent = primeiro ? 'Criar a primeira conta' : 'Criar conta';
     f.querySelector('.apoio').textContent = primeiro ? 'Ela será a conta da administração' : 'Para quem trabalha na clínica';
@@ -134,7 +136,7 @@ function mostrarLogin(primeiroAcesso = false, mensagem = '') {
 }
 /** Conta criada e confirmada, mas ainda sem acesso aos dados. */
 function mostrarPendente() {
-  mostrarLogin(false, 'E-mail confirmado. Falta a administração da clínica liberar o seu acesso');
+  mostrarLogin(false, `${demonstracao ? 'E-mail confirmado' : 'Conta criada'}. Falta a administração da clínica liberar o seu acesso`);
   FORMS.entrar.querySelector('.alerta').classList.add('boa');
   if (demonstracao) $('#aviso-demo').textContent = demonstracao.avisos.pendente;
 }
@@ -229,6 +231,7 @@ aoEnviar($('#form-entrar'), async d => {
 aoEnviar(FORMS.cadastro, async d => {
   if (primeiro) return abrirSistema(await api('POST', '/primeiro-acesso', d));
   const r = await api('POST', '/cadastro', d);
+  if (r.pendente) return mostrarPendente();
   pedido = r.pedido;
   $('#para').textContent = r.email;
   mostrarTela('codigo');
@@ -327,7 +330,7 @@ function desenharSecao() {
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
   $('#conteudo').innerHTML = `
     <div class="topo"><h1>${d.titulo}</h1>${financas ? '' : `<button class="primario" data-acao="novo">Cadastrar ${d.um}</button>`}</div>
-    ${financas ? painelFinancas() : ''}
+    ${financas ? painelFinancas() : ''}${secao === 'usuarios' && usuario.codigo_equipe ? `<p class="convite">Código da clínica: <b>${esc(usuario.codigo_equipe)}</b> <span>Passe só para quem trabalha aqui. Quem usa o código ainda espera você liberar.</span></p>` : ''}
     <div class="filtros" ${indice.length ? '' : 'hidden'}>
       <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
       ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
@@ -340,6 +343,7 @@ function desenharSecao() {
 /* Endereços temporários das fotos na memória. São desfeitos ao trocar de tela e ao sair. */
 const imagens = new Map();
 function enderecoDe(blob) {
+  if (typeof blob === 'string') return esc(blob); // link assinado pelo servidor
   if (!imagens.has(blob)) imagens.set(blob, URL.createObjectURL(blob));
   return imagens.get(blob);
 }

@@ -70,7 +70,8 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 | Pacientes, fisioterapeutas, serviços, contratos, documentos | Sim | Sim |
 | Finanças e Acessos | Não | Sim |
 
-- Conta criada pela própria pessoa só entra depois de liberada pela administração. (adotado)
+- Conta criada pela própria pessoa exige o código da clínica e só entra depois de liberada pela administração. (adotado)
+- O banco já separa os dados por clínica. Uma nunca vê os da outra. (adotado)
 - A sessão termina após 15 minutos sem uso. (adotado)
 
 ## Ainda sem resposta
@@ -84,6 +85,7 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 
 - `public/cadastros.js`: campos e validação.
 - `public/financas.js`: renovação, vencimentos e totais.
-- `public/api.js`: simulação do servidor, com permissões e regras de gravação.
+- `servidor/rotas.js`: permissões e regras de gravação no servidor.
+- `public/api.js`: a mesma coisa, simulada, para a demonstração.
 - `public/fotos.js`: preparo das fotos.
 - `testes/`: conferem as regras principais.

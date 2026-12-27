@@ -1,10 +1,10 @@
 // Mede carregamento (rede lenta simulada) e busca com 5.000 pacientes.
-// Uso: npm run medir [pasta ...]   padrão: dist (rode npm run build antes)
+// Uso: npm run medir [pasta ...]   padrão: dist-demo (rode npm run build:demo antes)
 import { chromium } from 'playwright';
 import { criarServidor } from './servir.js';
 
 const pastas = process.argv.slice(2);
-if (!pastas.length) pastas.push('dist');
+if (!pastas.length) pastas.push('dist-demo');
 const mediana = v => v.toSorted((a, b) => a - b)[Math.floor(v.length / 2)];
 const navegador = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 

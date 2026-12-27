@@ -31,7 +31,9 @@ test('código sem eval, script embutido, estilo embutido nem recurso de fora', (
   for (const f of readdirSync(publica).filter(f => /\.(js|html|css)$/.test(f))) {
     const s = readFileSync(new URL(f, publica), 'utf8');
     assert.doesNotMatch(s, /\beval\(|new Function|document\.write|\son\w+="|style="/, f);
-    assert.doesNotMatch(s.replaceAll('http://www.w3.org/2000/svg', ''), /https?:\/\//, f);
+    // O único endereço de fora é o do Supabase, e só em conexao.js.
+    const permitido = f === 'conexao.js' ? /https:\/\/[a-z]{20}\.supabase\.co/g : /^\b$/;
+    assert.doesNotMatch(s.replaceAll('http://www.w3.org/2000/svg', '').replace(permitido, ''), /https?:\/\/|sb_secret|service_role/, f);
     if (f.endsWith('.html')) assert.doesNotMatch(s, /<script(?![^>]*\ssrc=)|<style/);
   }
 });

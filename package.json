@@ -1,6 +1,6 @@
 {
   "name": "fisioterapia",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Sistema de cadastros para clínica de fisioterapia",
@@ -11,10 +11,12 @@
     "start": "node scripts/servir.js",
     "build": "node scripts/construir.js",
     "test": "node --test testes/*.test.js",
-    "test:navegador": "npm run build && node --test testes/navegador/*.test.js",
-    "medir": "node scripts/medir.js"
+    "test:navegador": "npm run build && npm run build:demo && node --test testes/navegador/*.test.js",
+    "medir": "node scripts/medir.js",
+    "build:demo": "node scripts/construir.js --demo",
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "esbuild": "0.28.2",
     "playwright": "1.66.1"
   }

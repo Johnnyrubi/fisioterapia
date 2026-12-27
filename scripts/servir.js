@@ -1,5 +1,5 @@
 // Servidor local de arquivos estáticos, sem dependências, com os cabeçalhos de public/_headers.
-// Uso: npm start  (ou PORTA=8080 npm start)
+// Uso: npm run build:demo && npm start  (ou PORTA=8080 npm start)
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -48,6 +48,6 @@ export function criarServidor(pasta) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const porta = Number(process.env.PORTA) || 3000;
-  criarServidor(fileURLToPath(new URL('../public', import.meta.url)))
+  criarServidor(fileURLToPath(new URL('../dist-demo', import.meta.url)))
     .listen(porta, '127.0.0.1', () => console.log(`Abra http://localhost:${porta}`));
 }

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { criarServidor } from '../../scripts/servir.js';
 
-const srv = criarServidor(fileURLToPath(new URL('../../dist', import.meta.url)));
+const srv = criarServidor(fileURLToPath(new URL('../../dist-demo', import.meta.url)));
 let nav, base;
 test.before(async () => {
   await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
