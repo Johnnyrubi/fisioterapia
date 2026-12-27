@@ -13,7 +13,7 @@
     "test": "node --test testes/*.test.js",
     "test:navegador": "npm run build && npm run build:demo && node --test testes/navegador/*.test.js",
     "medir": "node scripts/medir.js",
-    "build:demo": "node scripts/construir.js --demo",
+    "build:demo": "node scripts/construir.js --demo"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",
