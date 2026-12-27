@@ -188,6 +188,7 @@ caso('documento de texto: guarda, abre com as quebras de linha e edita', async p
 });
 caso('cabeçalho cabe em uma linha no computador', async pg => {
   await entrar(pg);
+  await pg.evaluate(() => document.fonts.ready);
   for (const width of [1101, 1251, 1280, 1440, 1920]) {
     await pg.setViewportSize({ width, height: 800 });
     assert.ok(await pg.evaluate(() => document.querySelector('header').offsetHeight < 100 && document.documentElement.scrollWidth <= innerWidth), String(width));

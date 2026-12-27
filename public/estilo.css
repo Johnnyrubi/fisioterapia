@@ -263,7 +263,7 @@ dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
   header #quem { max-width: 150px; }
   td.acoes button { padding-inline: 9px; }
 }
-@media (min-width: 1101px) and (max-width: 1290px) { header #quem { display: none; } nav a { padding-inline: 9px; } }
+@media (min-width: 1101px) and (max-width: 1290px) { header #quem, header [data-ramo] { display: none; } nav a { padding-inline: 7px; } }
 /* Até tablet deitado: menu em linha própria e cadastros em cartões */
 #painel .aviso { left: auto; right: 24px; translate: none; }
 
