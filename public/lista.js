@@ -5,8 +5,8 @@ import { formatar } from './cadastros.js';
 const colador = new Intl.Collator('pt-BR');
 export const simples = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-/** Devolve as linhas em ordem alfabética: [{ linha, textos, tudo }]. */
-export function indexar(linhas, campos, dados = {}) {
+/** Devolve as linhas por nome, ou pela data em "ordem": [{ linha, textos, tudo }]. */
+export function indexar(linhas, campos, dados = {}, ordem = '') {
   const nomes = {};
   for (const c of campos) if (c.tipo === 'ref') nomes[c.id] = new Map((dados[c.de] ?? []).map(x => [String(x.id), x.nome]));
   return linhas.map(linha => {
@@ -19,7 +19,7 @@ export function indexar(linhas, campos, dados = {}) {
       if (v && (c.tipo === 'cpf' || c.tipo === 'telefone')) partes.push(v); // acha com ou sem pontuação
     }
     return { linha, textos, tudo: simples(partes.join('\n')) };
-  }).sort((a, b) => colador.compare(a.linha.nome, b.linha.nome));
+  }).sort((a, b) => ordem && a.linha[ordem] !== b.linha[ordem] ? (a.linha[ordem] < b.linha[ordem] ? -1 : 1) : colador.compare(a.linha.nome, b.linha.nome));
 }
 
 export function filtrar(indice, busca = '', opcao = '', campo = 'situacao') {

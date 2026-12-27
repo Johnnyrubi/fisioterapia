@@ -165,6 +165,15 @@ nav a[aria-current] { background: var(--folha); color: var(--framboesa); }
 .situacao.atrasado, .situacao.atrasada, .situacao.vencido { background: var(--erro-fundo); color: var(--erro); }
 .situacao.cancelado, .situacao.inativo { background: var(--neutro); color: var(--suave); }
 .situacao.a, .situacao.vence { background: var(--folha); box-shadow: inset 0 0 0 1.5px var(--petala); }
+.mes { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
+.mes h2 { margin: 0; font-size: 22px; font-weight: 600; min-width: 9.5em; text-align: center; }
+.mes .contorno { margin: 0; width: 48px; padding: 0; font-size: 22px; }
+.totais { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.totais div { background: var(--bebe); border-radius: 20px; padding: 18px 22px; }
+.totais dt { color: var(--vinho); font-size: 15px; }
+.totais dd { font-size: 30px; line-height: 1.2; font-weight: 600; }
+.totais .ruim { background: var(--erro-fundo); }
+.totais .ruim dd { color: var(--erro); }
 .dias { margin: 18px 0 0; }
 .dias legend { padding: 0; margin-bottom: 8px; font-weight: 600; font-size: 16px; }
 .precos { display: grid; gap: 4px; }
@@ -274,7 +283,10 @@ dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
   h1 { font-size: 34px; }
 }
 @media (max-width: 640px) {
-  tbody { grid-template-columns: minmax(0, 1fr); }
+  tbody, .totais { grid-template-columns: minmax(0, 1fr); }
+  .totais div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding: 12px 18px; }
+  .totais dd { font-size: 22px; }
+  .mes { justify-content: space-between; }
   .topo .primario { width: 100%; }
 }
 @media (max-width: 520px) {

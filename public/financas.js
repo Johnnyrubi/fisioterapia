@@ -46,3 +46,16 @@ export function renovarSozinho(c, dia) {
   while (fimDe(c) <= somarDias(dia, ANTECEDENCIA)) { novos.push(fimDe(c)); c.periodos++; }
   return novos;
 }
+
+/** Cobranças de um mês (AAAA-MM). No mês atual entram também as atrasadas dos anteriores. */
+export const doMes = (cobrancas, mes, dia) => cobrancas.filter(k =>
+  k.vencimento.startsWith(mes) || k.pago_em.startsWith(mes) || (dia.startsWith(mes) && !k.pago_em && k.vencimento < dia));
+
+export function resumir(cobrancas, mes, dia) {
+  const soma = teste => cobrancas.reduce((t, k) => teste(k) ? t + Number(k.valor) : t, 0);
+  return {
+    recebido: soma(k => k.pago_em.startsWith(mes)),
+    aReceber: soma(k => !k.pago_em && k.vencimento >= dia && k.vencimento.startsWith(mes)),
+    atrasado: soma(k => !k.pago_em && k.vencimento < dia),
+  };
+}

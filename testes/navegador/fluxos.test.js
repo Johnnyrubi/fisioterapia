@@ -95,7 +95,7 @@ caso('serviço: a ficha muda com a modalidade e o plano exige uma forma de pagam
   await pg.waitForSelector('#ficha', { state: 'hidden' });
   assert.match((await linha.innerText()).replace(/\s+/g, ' '), /R\$ 1\.500,00 por trimestre/);
 });
-caso('Johnny: cadastro, contrato do plano e situação de volta no paciente', async pg => {
+caso('Johnny: cadastro, plano, cobrança, pagamento e situação de volta no paciente', async pg => {
   await entrar(pg);
   await pg.click('[data-acao=novo]');
   await pg.fill('#f-nome', 'Johnny Teste');
@@ -116,10 +116,16 @@ caso('Johnny: cadastro, contrato do plano e situação de volta no paciente', as
   await pg.click('#ficha .primario');
   await pg.waitForSelector('#ficha', { state: 'hidden' });
   assert.match(await linha.innerText(), /Plano 2 vezes: a pagar/);
+  await pg.click('#menu a[href="#financas"]');
+  await linha.locator('[data-acao=receber]').click();
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  assert.match(await linha.innerText(), /Paga[\s\S]*Pix/);
+  await pg.click('#menu a[href="#pacientes"]');
   await linha.locator('.elo').click();
   await pg.waitForFunction(() => document.querySelector('#conteudo h1').textContent === 'Contratos');
   assert.equal(await pg.locator('#lista tbody tr').count(), 1);
-  assert.match(await linha.innerText(), /A pagar/);
+  assert.match(await linha.innerText(), /Em dia/);
 });
 caso('cabeçalho cabe em uma linha no computador', async pg => {
   await entrar(pg);
@@ -171,7 +177,7 @@ for (const largura of [320, 390, 768, 1280]) for (const larga of [false, true])
     const sobra = () => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(await sobra() <= 0);
     await entrar(pg);
-    for (const h of ['pacientes', 'profissionais', 'servicos', 'contratos', 'usuarios']) {
+    for (const h of ['pacientes', 'profissionais', 'servicos', 'contratos', 'financas', 'usuarios']) {
       await pg.click(`#menu a[href="#${h}"]`);
       assert.ok(await sobra() <= 0, h);
     }

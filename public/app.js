@@ -1,18 +1,18 @@
 import { api, demonstracao } from './api.js';
 import { PLANOS } from './planos.js';
-import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, DIAS, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
+import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, DIAS, CAMPOS_RECEBER, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
 import { CLINICA, SESSAO } from './config.js';
 import { criarColuna } from './coluna.js';
 import { indexar, filtrar, contar, simples } from './lista.js';
-import { hoje, formas, PRECO, MESES } from './financas.js';
+import { hoje, formas, PRECO, MESES, doMes, resumir, somarMeses } from './financas.js';
 import { criarVigia } from './inatividade.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const PAGINA = 50;
 
-let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [], buscaInicial = '';
-const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], usuarios: [] };
+let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [], mes = '', buscaInicial = '';
+const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], financas: [], usuarios: [] };
 
 document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
 document.querySelectorAll('[data-nome]').forEach(e => { e.textContent = CLINICA.nome; });
@@ -260,7 +260,8 @@ async function abrirSistema(u) {
   vigia.iniciar();
   mostrarQuem();
   const itens = Object.entries(CADASTROS).map(([k, c]) => [k, c.titulo]);
-  if (u.admin) itens.push(['usuarios', 'Acessos']);
+  if (u.admin) itens.push(['financas', 'Finanças'], ['usuarios', 'Acessos']);
+  mes = hoje().slice(0, 7);
   $('#menu').innerHTML = itens.map(([k, t]) => `<a href="#${k}">${t}</a>`).join('');
   await navegar();
 }
@@ -295,22 +296,38 @@ const ACESSOS = { titulo: 'Acessos', um: 'acesso', colunas: ['nome', 'email', 't
   { id: 'senha', rotulo: 'Senha inicial', tipo: 'senha', largo: true, obrigatorio: true, medir: true, ajuda: 'A pessoa pode trocar depois de entrar' },
   { id: 'admin', rotulo: 'Pode gerenciar os acessos da equipe', tipo: 'caixa', largo: true },
 ] };
-const RESTRITAS = { usuarios: ACESSOS }; // só para a administração
+const FINANCAS = { titulo: 'Finanças', ordem: 'vencimento', colunas: ['nome', 'descricao', 'vencimento', 'valor', 'situacao'], campos: [
+  { id: 'nome', rotulo: 'Paciente', tipo: 'texto' },
+  { id: 'descricao', rotulo: 'Serviço', tipo: 'texto' },
+  { id: 'vencimento', rotulo: 'Vencimento', tipo: 'dia' },
+  { id: 'valor', rotulo: 'Valor', tipo: 'dinheiro' },
+  { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Atrasada', 'A vencer', 'Paga'] },
+] };
+const RESTRITAS = { usuarios: ACESSOS, financas: FINANCAS }; // só para a administração
 const def = () => CADASTROS[secao] ?? RESTRITAS[secao];
 const colunasDe = d => [...(d.extras ?? []), ...d.campos];
 const real = centavos => formatar('dinheiro', String(centavos));
 
+/** Mês, setas e totais no alto de Finanças. */
+function painelFinancas() {
+  const r = resumir(dados.financas, mes, hoje()), [a, m] = mes.split('-');
+  const nome = new Date(a, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  return `<div class="mes"><button type="button" class="contorno" data-mes="-1" aria-label="Mês anterior">‹</button><h2 aria-live="polite">${nome}</h2><button type="button" class="contorno" data-mes="1" aria-label="Próximo mês">›</button></div>
+    <dl class="totais"><div><dt>Recebido no mês</dt><dd>${real(r.recebido)}</dd></div><div><dt>A receber no mês</dt><dd>${real(r.aReceber)}</dd></div><div class="${r.atrasado ? 'ruim' : ''}"><dt>Atrasado, de todos os meses</dt><dd>${real(r.atrasado)}</dd></div></dl>`;
+}
 
 function desenharSecao() {
   const d = def(), campoFiltro = colunasDe(d).find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
-  indice = indexar(dados[secao], colunasDe(d), dados);
+  const financas = secao === 'financas';
+  indice = indexar(financas ? doMes(dados.financas, mes, hoje()) : dados[secao], colunasDe(d), dados, d.ordem);
   const quantos = opcoes && contar(indice, opcoes, campoFiltro.id);
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
   $('#conteudo').innerHTML = `
-    <div class="topo"><h1>${d.titulo}</h1><button class="primario" data-acao="novo">Cadastrar ${d.um}</button></div>
+    <div class="topo"><h1>${d.titulo}</h1>${financas ? '' : `<button class="primario" data-acao="novo">Cadastrar ${d.um}</button>`}</div>
+    ${financas ? painelFinancas() : ''}
     <div class="filtros" ${indice.length ? '' : 'hidden'}>
       <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
-      ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
+      ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
     </div>
     <p class="contagem" role="status"></p><div id="lista"></div>`;
   $('#busca').value = busca;
@@ -320,6 +337,7 @@ function desenharSecao() {
 function celula(c, x) {
   const l = x.linha, t = esc(x.textos[c.id]);
   if (c.id === 'admin') return !l.admin && l.aprovado === false ? '<span class="situacao aguardando">Aguardando liberação</span>' : l.admin ? 'Administração' : 'Equipe';
+  if (secao === 'financas' && c.id === 'situacao' && l.pago_em) return `<span class="situacao paga">${t}</span> <span class="detalhe">${esc(l.meio)}, ${esc(formatar('dia', l.pago_em))}</span>`;
   if (c.id === 'situacao') return `<span class="situacao ${simples(l.situacao).split(' ')[0].replace(/\W/g, '')}">${t}</span>`;
   if (c.id === 'nome' && secao === 'pacientes') return `${t}${l.termo ? '' : ' <span class="falta">Falta o termo assinado</span>'}${eloContrato(l)}`;
   if (c.id === 'pagamento') return t && `<span class="situacao ${simples(l.pagamento).split(' ')[0]}">${t}</span>`;
@@ -340,6 +358,7 @@ function eloContrato(l) {
 }
 function acoes(l) {
   const b = (acao, t) => `<button data-acao="${acao}" data-id="${+l.id}" aria-label="${t} ${esc(l.nome)}">${t}</button>`;
+  if (secao === 'financas') return l.pago_em ? b('desfazer', 'Desfazer') : b('receber', 'Receber');
   if (secao === 'contratos') return l.cancelado_em ? '' :
     (['Vencido', 'Vence em breve'].includes(l.situacao) ? b('renovar', 'Renovar') : '') + (MESES[l.forma] ? b('dias', 'Dias') : '') + (l.situacao === 'Avulso' && l.pagamento === 'Em dia' ? '' : b('cancelar', 'Cancelar'));
   if (secao !== 'usuarios') return b('editar', 'Editar') + b('excluir', 'Excluir');
@@ -351,13 +370,13 @@ function desenharLista() {
   const rotulo = c => c.id === 'admin' ? 'Permissão' : c.rotulo;
   if (!indice.length) {
     $('.contagem').textContent = '';
-    $('#lista').innerHTML = `<div class="vazio"><p>Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro para começar.</p></div>`;
+    $('#lista').innerHTML = secao === 'financas' ? '<div class="vazio"><p>Nenhuma cobrança neste mês. As cobranças são criadas a partir dos contratos.</p></div>' : `<div class="vazio"><p>Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro para começar.</p></div>`;
     return;
   }
   const achados = filtrar(indice, busca, filtro, d.filtro);
   $('.contagem').textContent = achados.length > limite
     ? `Mostrando ${limite} de ${achados.length} cadastros`
-    : `${achados.length} ${achados.length === 1 ? 'cadastro' : 'cadastros'}`;
+    : `${achados.length} ${achados.length === 1 ? 'cadastro' : 'cadastros'}`.replace(/cadastro/, secao === 'financas' ? 'cobrança' : 'cadastro');
   $('#lista').innerHTML = achados.length ? `<table><thead><tr>${cols.map(c => `<th scope="col">${rotulo(c)}</th>`).join('')}<td></td></tr></thead><tbody>${
     achados.slice(0, limite).map(x => `<tr>${cols.map(c => `<td data-l="${rotulo(c)}">${celula(c, x)}</td>`).join('')}<td class="acoes">${acoes(x.linha)}</td></tr>`).join('')
   }</tbody></table>${achados.length > limite ? '<p class="mais"><button type="button" class="contorno" data-acao="mais">Mostrar mais</button></p>' : ''}`
@@ -373,6 +392,14 @@ $('#conteudo').addEventListener('input', ev => {
   quadroBusca = requestAnimationFrame(() => { if (usuario && $('#lista')) desenharLista(); });
 });
 $('#conteudo').addEventListener('click', ev => {
+  const seta = ev.target.closest('[data-mes]');
+  if (seta) {
+    mes = somarMeses(`${mes}-01`, +seta.dataset.mes).slice(0, 7);
+    filtro = '';
+    limite = PAGINA;
+    desenharSecao();
+    return $(`[data-mes="${seta.dataset.mes}"]`).focus();
+  }
   const chip = ev.target.closest('[data-filtro]');
   if (chip) {
     filtro = chip.dataset.filtro;
@@ -498,6 +525,15 @@ const ACOES = {
     $('#confirma').close();
     avisar('Contrato cancelado');
   }, 'Voltar'),
+  receber: l => formulario(`Receber ${esc(real(l.valor))}`, 'Confirmar recebimento', CAMPOS_RECEBER, { pago_em: hoje() }, async v => {
+    trocarLinha('financas', await api('POST', `/financas/${l.id}/receber`, v));
+    avisar(`Pagamento de ${l.nome} registrado`);
+  }),
+  desfazer: l => perguntar('Desfazer o recebimento?', `A cobrança de <b>${esc(l.nome)}</b>, ${esc(real(l.valor))}, volta a ficar em aberto.`, 'Desfazer', async () => {
+    trocarLinha('financas', await api('POST', `/financas/${l.id}/desfazer`));
+    $('#confirma').close();
+    avisar('Recebimento desfeito');
+  }),
 };
 
 /** Pergunta antes de uma ação que não dá para desfazer. "titulo" e "html" já chegam escapados. */

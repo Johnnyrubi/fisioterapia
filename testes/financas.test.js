@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hoje, somarDias, somarMeses, fimDe, situacaoContrato, pagamentoDe, renovarSozinho } from '../public/financas.js';
+import { hoje, somarDias, somarMeses, fimDe, situacaoContrato, pagamentoDe, renovarSozinho, doMes, resumir } from '../public/financas.js';
 
 const plano = x => ({ forma: 'Mensal', base: '2027-01-31', periodos: 1, renovacao: 'Automática', cancelado_em: '', ...x });
 
@@ -38,4 +38,12 @@ test('vencer hoje ainda não é atraso', () => {
   assert.equal(pagamentoDe([cob[2]], '2027-02-10'), 'A pagar');
   assert.equal(pagamentoDe([cob[2]], '2027-02-11'), 'Atrasado');
   assert.equal(pagamentoDe([cob[0]], '2027-02-11'), 'Em dia');
+});
+test('totais contam o pagamento no mês em que entrou', () => {
+  assert.deepEqual(resumir(cob, '2027-02', '2027-02-10'), { recebido: 100, aReceber: 1200, atrasado: 200 });
+  assert.equal(resumir(cob, '2027-01', '2027-02-10').recebido, 0);
+});
+test('mês atual mostra atrasadas antigas; os outros meses, não', () => {
+  assert.equal(doMes(cob, '2027-02', '2027-02-10').length, 4);
+  assert.equal(doMes(cob, '2027-03', '2027-02-10').length, 0);
 });
