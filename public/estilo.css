@@ -259,8 +259,8 @@ dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
 @media (min-width: 1101px) {
   header { gap: 12px 16px; }
   nav { flex-wrap: nowrap; gap: 0; }
-  nav a { padding-inline: 11px; }
-  header #quem { max-width: 150px; }
+  nav a { padding-inline: 9px; }
+  header #quem { max-width: 104px; }
   td.acoes button { padding-inline: 9px; }
 }
 @media (min-width: 1101px) and (max-width: 1290px) { header #quem, header [data-ramo] { display: none; } nav a { padding-inline: 7px; } }
