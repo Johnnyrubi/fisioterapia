@@ -101,7 +101,7 @@ const falha = (status, m, erros) => { throw Object.assign(new Error(m), { status
 const conferir = erros => { if (Object.keys(erros).length) falha(422, 'Confira os campos destacados', erros); };
 
 export async function api(metodo, rota, corpo = {}) {
-  if (rota === '/estado') return { primeiroAcesso: false, usuario: null };
+  if (rota === '/estado') return { usuario: null };
   const jaCadastrado = (v, erros) => {
     if (!erros.email && banco.usuarios.some(u => u.email === v.email)) erros.email = 'Este e-mail já está cadastrado';
     if (!erros.telefone && banco.usuarios.some(u => u.telefone === v.telefone)) erros.telefone = 'Este número já está cadastrado';

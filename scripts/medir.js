@@ -24,7 +24,7 @@ for (const pasta of pastas) {
       const ver = () => { const f = document.querySelector('#form-entrar'); if (f && !f.hidden) window.pronto = performance.now(); else requestAnimationFrame(ver); };
       ver();
     });
-    await pg.goto(url, { waitUntil: 'networkidle' });
+    await pg.goto(url + 'entrar.html', { waitUntil: 'networkidle' });
     await pg.evaluate(() => document.fonts.ready);
     carga.push(await pg.evaluate(() => window.pronto));
     pintura.push(await pg.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0].startTime));
@@ -32,7 +32,7 @@ for (const pasta of pastas) {
     await ctx.close();
   }
   const pg = await navegador.newPage();
-  await pg.route(/\/(api\.js)?$/, async r => {
+  await pg.route(/\/entrar\.html$/, async r => {
     const resp = await r.fetch(), headers = resp.headers();
     delete headers['content-security-policy']; // o código foi alterado para o teste, então o hash muda
     // Vale para o código original e para o compactado, onde a função p tem outro nome.
@@ -40,7 +40,7 @@ for (const pasta of pastas) {
       ${p}(1000 + i, 'Paciente ' + 'Ávila Souza Lima Prado Couto'.split(' ')[i % 5] + ' ' + i, '1980-01-01', '119' + String(10000000 + i), 'Dor lombar ' + i, String(i % 3 + 1), 'Em tratamento')), ${p}(11,`);
     await r.fulfill({ status: 200, headers, body: corpo });
   });
-  await pg.goto(url);
+  await pg.goto(url + 'entrar.html');
   await pg.click('#form-entrar .primario');
   await pg.waitForSelector('#busca');
   if (!/5006|de 5/.test(await pg.innerText('.contagem'))) throw new Error('Os 5.000 pacientes de teste não entraram');

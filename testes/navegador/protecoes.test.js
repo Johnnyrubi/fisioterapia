@@ -11,7 +11,7 @@ test('CSP barra script injetado, envio de dados para fora e uso dentro de outro 
   const nav = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
   try {
     const pg = await nav.newPage(), base = `http://127.0.0.1:${srv.address().port}/`;
-    await pg.goto(base);
+    await pg.goto(base + 'entrar.html');
     const r = await pg.evaluate(async () => {
       const s = document.createElement('script'); s.textContent = 'window.invadido = 1'; document.body.append(s);
       document.body.insertAdjacentHTML('beforeend', '<img src="x" onerror="window.invadido = 2">');
@@ -20,7 +20,7 @@ test('CSP barra script injetado, envio de dados para fora e uso dentro de outro 
       return { invadido: window.invadido, saiu };
     });
     assert.deepEqual(r, { invadido: undefined, saiu: 'barrado' });
-    const cab = (await pg.goto(base)).headers();
+    const cab = (await pg.goto(base + 'entrar.html')).headers();
     assert.match(cab['content-security-policy'], /frame-ancestors 'none'/);
     assert.doesNotMatch(cab['content-security-policy'], /unsafe/);
   } finally { await nav.close(); srv.close(); }

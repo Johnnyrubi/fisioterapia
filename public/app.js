@@ -85,8 +85,17 @@ document.addEventListener('change', ev => { if (ev.target.name === 'tema') Tema.
 /* ---------- Login ---------- */
 const alinhar = criarColuna($('#coluna'));
 
-let primeiro = false, pedido = '';
+let pedido = '';
 const FORMS = { entrar: $('#form-entrar'), cadastro: $('#form-cadastro'), codigo: $('#form-codigo') };
+
+/** Clínica nova pede o nome. Quem já trabalha em uma pede o código dela. */
+function ajustarCadastro() {
+  const nova = FORMS.cadastro.elements.tipo.value === 'nova', f = FORMS.cadastro;
+  f.elements.clinica.disabled = $('#bloco-nova').hidden = !nova || !!demonstracao;
+  f.elements.codigo.disabled = $('#bloco-codigo').hidden = nova || !!demonstracao;
+  f.querySelector('.apoio').textContent = nova && !demonstracao ? 'Depois de enviar, analisamos o cadastro e liberamos o acesso' : 'Para quem trabalha na clínica';
+}
+FORMS.cadastro.addEventListener('change', ev => { if (ev.target.name === 'tipo') { mostrarErros(FORMS.cadastro, null); ajustarCadastro(); } });
 
 /** Troca entre entrar, cadastro e código. */
 function mostrarTela(nome, mensagem = '') {
@@ -94,12 +103,8 @@ function mostrarTela(nome, mensagem = '') {
   const f = FORMS[nome];
   mostrarErros(f, mensagem ? new Error(mensagem) : null);
   if (nome === 'cadastro') {
-    $('#bloco-codigo').hidden = !!demonstracao && !primeiro;
-    $('#bloco-codigo label').textContent = primeiro ? 'Código do primeiro acesso' : 'Código da clínica';
-    $('#bloco-codigo .dica').textContent = primeiro ? 'Está no Supabase, na tabela clinicas, coluna codigo_admin' : 'Peça para a administração. Aparece em Acessos';
-    $('#volta-login').hidden = primeiro;
-    f.querySelector('h1').textContent = primeiro ? 'Criar a primeira conta' : 'Criar conta';
-    f.querySelector('.apoio').textContent = primeiro ? 'Ela será a conta da administração' : 'Para quem trabalha na clínica';
+    $('#bloco-clinica').hidden = !!demonstracao;
+    ajustarCadastro();
   }
   if (nome === 'codigo') f.reset();
   if (demonstracao) {
@@ -116,12 +121,11 @@ function limparLogin() {
   pedido = '';
 }
 
-function mostrarLogin(primeiroAcesso = false, mensagem = '') {
+function mostrarLogin(cadastro = false, mensagem = '') {
   usuario = null;
   indice = [];
   soltarImagens();
   vigia.parar();
-  primeiro = primeiroAcesso;
   for (const k in dados) dados[k] = [];
   $('#conteudo').replaceChildren();
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
@@ -132,11 +136,11 @@ function mostrarLogin(primeiroAcesso = false, mensagem = '') {
     FORMS.entrar.elements.email.value = demonstracao.email;
     FORMS.entrar.elements.senha.value = demonstracao.senha;
   }
-  mostrarTela(primeiro ? 'cadastro' : 'entrar', mensagem);
+  mostrarTela(cadastro ? 'cadastro' : 'entrar', mensagem);
 }
 /** Conta criada e confirmada, mas ainda sem acesso aos dados. */
-function mostrarPendente() {
-  mostrarLogin(false, `${demonstracao ? 'E-mail confirmado' : 'Conta criada'}. Falta a administração da clínica liberar o seu acesso`);
+function mostrarPendente(clinicaNova) {
+  mostrarLogin(false, clinicaNova ? 'Cadastro recebido. Vamos analisar e liberar a sua clínica. Depois disso, é só entrar aqui com seu e-mail e senha' : `${demonstracao ? 'E-mail confirmado' : 'Conta criada'}. Falta a administração da clínica liberar o seu acesso`);
   FORMS.entrar.querySelector('.alerta').classList.add('boa');
   if (demonstracao) $('#aviso-demo').textContent = demonstracao.avisos.pendente;
 }
@@ -229,9 +233,9 @@ aoEnviar($('#form-entrar'), async d => {
   await abrirSistema(await api('POST', '/entrar', d));
 });
 aoEnviar(FORMS.cadastro, async d => {
-  if (primeiro) return abrirSistema(await api('POST', '/primeiro-acesso', d));
   const r = await api('POST', '/cadastro', d);
-  if (r.pendente) return mostrarPendente();
+  if (r.pronta) return abrirSistema(await api('POST', '/entrar', d));
+  if (r.pendente) return mostrarPendente(r.clinica);
   pedido = r.pedido;
   $('#para').textContent = r.email;
   mostrarTela('codigo');
@@ -264,6 +268,7 @@ async function abrirSistema(u) {
   $('#sistema').hidden = false;
   vigia.iniciar();
   mostrarQuem();
+  $('#sistema [data-ramo]').textContent = u.clinica || CLINICA.ramo;
   const itens = Object.entries(CADASTROS).map(([k, c]) => [k, c.titulo]);
   if (u.admin) itens.push(['financas', 'Finanças'], ['usuarios', 'Acessos']);
   mes = hoje().slice(0, 7);
@@ -748,7 +753,7 @@ $('#inativo').addEventListener('close', () => { vigia.verificar(); vigia.continu
 /* ---------- Início ---------- */
 try {
   const e = await api('GET', '/estado');
-  if (e.usuario) await abrirSistema(e.usuario); else mostrarLogin(e.primeiroAcesso);
+  if (e.usuario) await abrirSistema(e.usuario); else mostrarLogin(location.hash === '#cadastro');
 } catch (e) {
   mostrarLogin(false, e.message);
 }

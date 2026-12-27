@@ -34,6 +34,7 @@ export function criarServidor(pasta) {
     try {
       let url = decodeURIComponent(req.url.split('?')[0]);
       if (url === '/') url = '/index.html';
+      else if (/^\/[a-z-]+$/.test(url)) url += '.html'; // endereço curto, como no Vercel
       const tipo = TIPOS[extname(url)], raiz = await realpath(pasta);
       const alvo = await realpath(join(raiz, url));
       // Só sai o que está dentro da pasta e tem um tipo conhecido.

@@ -63,6 +63,13 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 - Fica registrado quem guardou e quando. O texto pode ser corrigido, e a data da última alteração aparece. As fotos não são trocadas. (adotado)
 - Paciente com documentos não pode ser apagado. (adotado)
 
+## Entrada de clínicas
+
+- Qualquer clínica pode se cadastrar pelo site, mas só entra depois de liberada. (adotado)
+- Para liberar: Supabase, Table Editor, tabela `clinicas`, marcar `liberada`. (adotado)
+- Quem cadastra a clínica vira a administração dela. O resto da equipe entra com o código da clínica. (adotado)
+- São aceitos até 30 cadastros de clínica por dia sem liberação, contra cadastros falsos. (adotado)
+
 ## Permissões
 
 | | Equipe | Administração |

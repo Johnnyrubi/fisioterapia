@@ -10,7 +10,7 @@ const hoje = diaNoBrasil(new Date());
 async function comAdmin() {
   const m = await montar();
   const { codigo_admin, codigo_equipe } = (await m.sql('select * from clinicas'))[0];
-  await m.anonimo('POST', '/primeiro-acesso', pessoa(0, { codigo: codigo_admin }));
+  await m.anonimo('POST', '/cadastro', pessoa(0, { codigo: codigo_admin }));
   return { m, codigo_admin, codigo_equipe, api: m.entrar(pessoa(0).email, pessoa(0).senha) };
 }
 const paciente = { nome: 'Ana Lima', nascimento: '1990-01-01', telefone: '11987654321', situacao: 'Em tratamento', termo: '1' };
@@ -18,12 +18,28 @@ const plano = { modalidade: 'Plano', nome: 'Plano 2x', frequencia: '2 vezes na s
 
 test('primeiro acesso exige o código, que só vale uma vez', async () => {
   const m = await montar(), { codigo_admin } = (await m.sql('select * from clinicas'))[0];
-  assert.deepEqual(await m.anonimo('GET', '/estado'), { primeiroAcesso: true });
-  for (const codigo of ['', 'errado', undefined, { a: 1 }]) await assert.rejects(m.anonimo('POST', '/primeiro-acesso', pessoa(0, { codigo })), erro('codigo'));
-  const dois = await Promise.allSettled([0, 1].map(n => m.anonimo('POST', '/primeiro-acesso', pessoa(n, { codigo: codigo_admin }))));
+  for (const codigo of ['', 'errado', undefined, { a: 1 }]) await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(0, { codigo })), erro('codigo'));
+  const dois = await Promise.allSettled([0, 1].map(n => m.anonimo('POST', '/cadastro', pessoa(n, { codigo: codigo_admin }))));
   assert.equal(dois.filter(x => x.status === 'fulfilled').length, 1);
   assert.equal(m.porEmail.size, 1, 'a conta de quem perdeu a corrida é desfeita');
-  assert.deepEqual(await m.anonimo('GET', '/estado'), { primeiroAcesso: false });
+});
+test('clínica nova: separada, sem acesso até ser liberada, e a dona vira administração dela', async () => {
+  const { m } = await comAdmin();
+  for (const clinica of ['', '  ', 'x'.repeat(121)]) await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica })), erro('clinica'));
+  assert.deepEqual(await m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica: 'Mover Bem', liberada: true })), { pendente: true, clinica: true });
+  const dona = m.entrar(pessoa(2).email, pessoa(2).senha);
+  for (const r of ['/eu', '/pacientes', '/financas']) await assert.rejects(dona('GET', r), st(403), r);
+  await m.sql("update clinicas set liberada = true where nome = 'Mover Bem'");
+  const eu = await dona('GET', '/eu');
+  assert.deepEqual([eu.admin, eu.clinica, eu.codigo_equipe.length], [true, 'Mover Bem', 12]);
+  assert.equal((await dona('GET', '/usuarios')).length, 1);
+  await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica: 'Outra' })), erro('email'));
+});
+test('enxurrada de clínicas falsas é barrada, sem deixar conta solta', async () => {
+  const { m } = await comAdmin(), antes = m.porEmail.size;
+  await m.sql("insert into clinicas (nome) select 'x' from generate_series(1, 30)");
+  await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(3, { tipo: 'nova', clinica: 'Real' })), st(429));
+  assert.equal(m.porEmail.size, antes);
 });
 test('sem sessão, nada é entregue', async () => {
   const { m } = await comAdmin();
@@ -45,8 +61,8 @@ test('equipe: pede acesso com o código, espera a liberação e não vira admini
 });
 test('uma clínica nunca vê nem altera nada da outra', async () => {
   const { m, api } = await comAdmin();
-  const { codigo_admin } = (await m.sql("insert into clinicas (nome) values ('Outra') returning *"))[0];
-  await m.anonimo('POST', '/primeiro-acesso', pessoa(1, { codigo: codigo_admin }));
+  const { codigo_admin } = (await m.sql("insert into clinicas (nome, liberada) values ('Outra', true) returning *"))[0];
+  await m.anonimo('POST', '/cadastro', pessoa(1, { codigo: codigo_admin }));
   const outra = m.entrar(pessoa(1).email, pessoa(1).senha);
   const p = await api('POST', '/pacientes', paciente), s = await api('POST', '/servicos', plano);
   const c = await api('POST', '/contratos', { paciente_id: String(p.id), servico_id: String(s.id), forma: 'Mensal', valor: '640', inicio: hoje, dias: 'seg,qua' });

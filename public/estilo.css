@@ -1,116 +1,8 @@
-@font-face { font-family: Livvic; font-weight: 400; font-display: swap; src: url(fontes/livvic-400.woff2) format('woff2'); }
-@font-face { font-family: Livvic; font-weight: 500; font-display: swap; src: url(fontes/livvic-500.woff2) format('woff2'); }
-@font-face { font-family: Livvic; font-weight: 600; font-display: swap; src: url(fontes/livvic-600.woff2) format('woff2'); }
-@font-face { font-family: Livvic; font-weight: 700; font-display: swap; src: url(fontes/livvic-700.woff2) format('woff2'); }
-:root {
-  color-scheme: light;
-  --bebe: #fbdde4;      /* rosa bebê, cor principal */
-  --nevoa: #fff5f7;     /* fundo do sistema */
-  --nevoa-2: #fffafb;
-  --folha: #fff;        /* cartões, campos e janelas */
-  --toque: #fdeaef;     /* botão com o mouse em cima, no topo */
-  --petala: #f4b3c2;
-  --framboesa: #a8385c; /* links e destaques */
-  --acao: #a8385c;      /* botão principal */
-  --acao-forte: #8e2b4b;
-  --sobre-acao: #fff;
-  --vinho: #4b2234;     /* textos */
-  --suave: #80566a;     /* textos de apoio */
-  --linha: #f3d3db;
-  --borda: #d9a3b2;
-  --neutro: #f3edf0;
-  --veu: rgb(75 34 52 / .35);
-  --aviso: #4b2234;
-  --sobre-aviso: #fff;
-  --erro: #a50f34;
-  --erro-fundo: #ffe9ed;
-  --certo: #1d6b3c;
-  --facil: #d0284f;
-  --media: #d98a1f;
-  --dificil: #2f9158;
-  --petala-1: #f6bcca;  /* desenho do login */
-  --petala-2: #f0a6b8;
-  --nervura: #fde9ee;
-  --vertebra: #fffafb;
-}
-/* Modo noturno: as mesmas cores, à noite */
-[data-tema=escuro] {
-  color-scheme: dark;
-  --bebe: #412833;
-  --nevoa: #23161d;
-  --nevoa-2: #35222b;
-  --folha: #2f1e27;
-  --toque: #553643;
-  --petala: #a35a73;
-  --framboesa: #f8a9bf;
-  --acao: #f4a3b9;
-  --acao-forte: #ffbccd;
-  --sobre-acao: #3b1423;
-  --vinho: #fbe8ed;
-  --suave: #d3adba;
-  --linha: #4d323e;
-  --borda: #97697c;
-  --neutro: #3d2c35;
-  --veu: rgb(12 5 9 / .65);
-  --aviso: #fbdde4;
-  --sobre-aviso: #3b1423;
-  --erro: #ff9dae;
-  --erro-fundo: #4e1f2d;
-  --certo: #8fd6a9;
-  --facil: #f0637f;
-  --media: #e9a94d;
-  --dificil: #62bf87;
-  --petala-1: #8a4b61;
-  --petala-2: #a55b75;
-  --nervura: #c98198;
-  --vertebra: #f9dbe3;
-}
-* { box-sizing: border-box; min-width: 0; }
-[hidden] { display: none !important; }
-body { margin: 0; background: var(--nevoa); color: var(--vinho); font: 17px/1.5 Livvic, 'Trebuchet MS', sans-serif; }
-h1 { margin: 0; font-size: 40px; line-height: 1.05; font-weight: 600; letter-spacing: -.01em; }
-p { margin: 0; }
-button { white-space: nowrap; font: inherit; font-weight: 600; color: var(--framboesa); background: none; border: 0; border-radius: 12px; min-height: 44px; padding: 0 14px; cursor: pointer; }
-button:hover { background: var(--bebe); }
-button:disabled { opacity: .6; cursor: default; }
-:focus-visible { outline: 3px solid var(--framboesa); outline-offset: 2px; }
-.primario { background: var(--acao); color: var(--sobre-acao); padding: 0 24px; border-radius: 999px; min-height: 50px; }
-.primario:hover { background: var(--acao-forte); }
-label { display: block; font-weight: 600; font-size: 16px; margin: 18px 0 6px; }
-input, select, textarea { width: 100%; font: inherit; color: inherit; background: var(--folha); border: 1.5px solid var(--borda); border-radius: 14px; min-height: 50px; padding: 10px 16px; }
-::placeholder { color: var(--suave); opacity: 1; }
-textarea { min-height: 96px; resize: vertical; display: block; }
-input:focus, select:focus, textarea:focus { outline: 3px solid var(--petala); outline-offset: 0; border-color: var(--framboesa); }
-[aria-invalid=true] { border-color: var(--erro); background: var(--erro-fundo); }
-.erro { color: var(--erro); font-size: 15px; font-weight: 500; margin-top: 5px; }
-.dica, .nota { color: var(--suave); font-size: 15px; margin-top: 5px; }
-.alerta { background: var(--erro-fundo); color: var(--erro); font-weight: 500; border-radius: 14px; padding: 12px 16px; margin-top: 20px; }
-.marca { display: flex; align-items: center; gap: 12px; line-height: 1.1; }
-.marca b { display: block; font-size: 24px; font-weight: 700; }
-.marca img { width: 46px; height: 46px; }
-
-.alerta.boa { background: var(--bebe); color: var(--vinho); }
-
-/* Botão do modo noturno */
-.tema { display: inline-grid; place-items: center; width: 44px; padding: 0; border-radius: 50%; }
-.tema svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tema .sol, [data-tema=escuro] .tema .lua { display: none; }
-[data-tema=escuro] .tema .sol { display: block; }
-.login > .tema { position: absolute; right: 20px; top: 20px; z-index: 1; background: var(--nevoa); }
-.opcoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; border: 0; padding: 0; }
-.opcoes label { margin: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px 0 14px; border: 1.5px solid var(--linha); border-radius: 999px; cursor: pointer; }
-.opcoes label:has(:checked) { border-color: var(--framboesa); background: var(--nevoa); }
-.opcoes input { width: 20px; height: 20px; min-height: 0; accent-color: var(--framboesa); }
-
 /* Login */
 .login { position: relative; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); background: var(--folha); }
 .painel svg { overflow: visible; }
 .painel { position: relative; background: var(--bebe); overflow: hidden; }
 .painel svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.petala { fill: var(--petala-1); }
-.par .petala { fill: var(--petala-2); }
-.nervura { fill: none; stroke: var(--nervura); stroke-width: 3; stroke-linecap: round; }
-.corpo { fill: var(--vertebra); }
 .painel .marca { position: absolute; left: 32px; top: 32px; }
 .painel .marca img { width: 64px; height: 64px; border-radius: 20px; }
 .painel .marca b { font-size: 34px; }
@@ -256,6 +148,9 @@ dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
 .aviso:empty { display: none; }
 
 /* Computador: o menu inteiro continua em uma linha só */
+header [data-ramo] { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bloco-clinica legend { font-weight: 600; font-size: 16px; padding: 0; margin: 18px 0 8px; }
+a.marca { color: inherit; text-decoration: none; }
 @media (min-width: 1101px) {
   header { gap: 12px 16px; }
   nav { flex-wrap: nowrap; gap: 0; }

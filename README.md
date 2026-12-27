@@ -8,6 +8,12 @@ Sistema para clínica: pacientes, fisioterapeutas, serviços, contratos, documen
 | Regras e permissões | Supabase, função `api` | `servidor/` |
 | Tabelas e pasta de fotos | Supabase, São Paulo | `supabase/migrations/` |
 
+| Página | Endereço | Arquivo |
+|---|---|---|
+| Página inicial | `/` | `public/index.html` |
+| Entrar, criar conta e o sistema | `/entrar` | `public/entrar.html` |
+| Demonstração, com dados fictícios | `/demo` | o mesmo sistema, sem servidor |
+
 O navegador fala com o login do Supabase e com a função `api`. Ele nunca lê as tabelas diretamente.
 
 ## Usar no computador

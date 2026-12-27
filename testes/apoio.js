@@ -1,5 +1,5 @@
 // Postgres de verdade, em memória, com a mesma migração que vai para o Supabase, e contas e fotos de mentira.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
@@ -10,7 +10,8 @@ export async function montar() {
   await db.exec(`create role anon; create role authenticated; create schema extensions; create extension pgcrypto schema extensions;
     create schema auth; create table auth.users (id uuid primary key);
     create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);`);
-  await db.exec(readFileSync(new URL('../supabase/migrations/20261227000000_inicial.sql', import.meta.url), 'utf8'));
+  const pasta = new URL('../supabase/migrations/', import.meta.url);
+  for (const f of readdirSync(pasta).sort()) await db.exec(readFileSync(new URL(f, pasta), 'utf8'));
   const porEmail = new Map(), sessoes = new Map(), arquivos = new Map();
   const mundo = {
     db, arquivos, sessoes, porEmail, agora: () => new Date(),

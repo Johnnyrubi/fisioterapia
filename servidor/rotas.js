@@ -38,30 +38,36 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
   const um = async (q, p) => (await sql(q, p))[0];
 
   /* ---------- Sem entrar ---------- */
-  if (rota === '/estado' && metodo === 'GET')
-    return { primeiroAcesso: (await um('select not exists (select 1 from usuarios) as sim')).sim };
-
-  if ((rota === '/primeiro-acesso' || rota === '/cadastro') && metodo === 'POST') {
-    const primeiro = rota === '/primeiro-acesso', codigo = String(corpo.codigo ?? '').trim().toLowerCase();
+  if (rota === '/cadastro' && metodo === 'POST') {
     const { valores, erros } = validarUsuario(corpo);
-    const clinica = codigo && await um(`select id from clinicas where ${primeiro ? 'codigo_admin' : 'codigo_equipe'} = $1`, [codigo]);
-    if (!clinica) erros.codigo = 'Código incorreto';
-    // Só diz se o e-mail já existe para quem tem o código da clínica.
+    if (corpo.tipo === 'nova') {
+      // Clínica nova: fica separada das outras e só entra depois de liberada.
+      const c = validarCampos([{ id: 'clinica', rotulo: 'Nome da clínica', tipo: 'texto', obrigatorio: true, max: 120 }], corpo);
+      await jaCadastrado(valores, Object.assign(erros, c.erros), 0);
+      conferir(erros);
+      if (Number((await um("select count(*) as n from clinicas where not liberada and criado_em > now() - interval '1 day'")).n) >= 30) falha(429, 'Recebemos muitos cadastros hoje. Tente de novo amanhã');
+      await criarUsuario(valores, 0, { admin: true, aprovado: true, clinicaNova: c.valores.clinica });
+      return { pendente: true, clinica: true };
+    }
+    const codigo = String(corpo.codigo ?? '').trim().toLowerCase();
+    const clinica = codigo && await um('select id, codigo_admin is not distinct from $1 as dono from clinicas where codigo_admin = $1 or codigo_equipe = $1', [codigo]);
+    if (!clinica) erros.codigo = 'Código incorreto. Confira com a administração da clínica';
     else await jaCadastrado(valores, erros, clinica.id);
     conferir(erros);
-    await criarUsuario(valores, clinica.id, { admin: primeiro, aprovado: primeiro, codigo: primeiro ? codigo : '' });
-    return primeiro ? {} : { pendente: true };
+    await criarUsuario(valores, clinica.id, { admin: clinica.dono, aprovado: clinica.dono, codigo: clinica.dono ? codigo : '' });
+    return clinica.dono ? { pronta: true } : { pendente: true };
   }
 
   async function jaCadastrado(v, erros, clinica, menos = 0) {
     if (v.email && !erros.email && await um('select 1 as ha from usuarios where email = $1 and id <> $2::bigint', [v.email, menos])) erros.email = 'Este e-mail já está cadastrado';
     if (!erros.telefone && await um('select 1 as ha from usuarios where telefone = $1 and clinica_id = $2::bigint and id <> $3::bigint', [v.telefone, clinica, menos])) erros.telefone = 'Este número já está cadastrado';
   }
-  async function criarUsuario(v, clinica, { admin, aprovado, codigo = '' }) {
+  async function criarUsuario(v, clinica, { admin, aprovado, codigo = '', clinicaNova = '' }) {
     const auth = await contas.criar(v.email, v.senha);
     if (!auth) conferir({ email: 'Este e-mail já está cadastrado' });
     try {
       return await tx(async q => {
+        if (clinicaNova) clinica = (await q('insert into clinicas (nome, codigo_admin) values ($1, null) returning id', [clinicaNova]))[0].id;
         // O código da administração é apagado no mesmo passo: duas pessoas ao mesmo tempo não o usam duas vezes.
         if (codigo && !(await q('update clinicas set codigo_admin = null where id = $1::bigint and codigo_admin = $2 returning id', [clinica, codigo])).length) falha(409, 'Este código já foi usado');
         return mostrarUsuario((await q(`insert into usuarios (auth_id, clinica_id, nome, email, telefone, plano, admin, aprovado) values ($1::uuid, $2::bigint, $3, $4, $5, $6, $7::boolean, $8::boolean) returning ${USUARIO}`,
@@ -74,11 +80,13 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
   const conta = token && await contas.quem(token);
   if (!conta) falha(401, 'Sua sessão terminou. Entre de novo');
   const eu = await um(`select ${USUARIO} from usuarios where auth_id = $1::uuid`, [conta]);
+  const minha = eu && await um('select nome, codigo_equipe, liberada from clinicas where id = $1::bigint', [eu.clinica_id]);
   if (!eu) falha(403, 'Esta conta não tem acesso ao sistema');
   if (!eu.aprovado) falha(403, 'Sua conta ainda não foi liberada pela administração da clínica');
+  if (!minha.liberada) falha(403, 'O cadastro da sua clínica está em análise. Tente entrar de novo mais tarde');
   const clinica = eu.clinica_id; // toda consulta daqui para baixo filtra por ela
   const registrar = (q, acao, alvo, id = null) => q('insert into auditoria (clinica_id, usuario_id, usuario, acao, alvo, alvo_id) values ($1::bigint, $2::bigint, $3, $4, $5, $6::bigint)', [clinica, eu.id, eu.nome, acao, alvo, id]);
-  const verEu = async u => ({ ...mostrarUsuario(u), ...(u.admin ? await um('select codigo_equipe from clinicas where id = $1::bigint', [clinica]) : {}) });
+  const verEu = u => ({ ...mostrarUsuario(u), clinica: minha.nome, ...(u.admin ? { codigo_equipe: minha.codigo_equipe } : {}) });
 
   if (rota === '/eu' && metodo === 'GET') return verEu(eu);
   if (rota === '/senha' && metodo === 'PUT') {

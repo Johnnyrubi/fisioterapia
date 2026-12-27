@@ -61,13 +61,11 @@ export async function api(metodo, rota, corpo) {
   switch (rota) {
     case '/estado': {
       recuperar();
-      if (sessao) try { return { primeiroAcesso: false, usuario: await chamar('GET', '/eu') }; } catch (e) { if (![401, 403].includes(e.status)) throw e; guardar(null); }
-      return chamar('GET', '/estado');
+      if (sessao) try { return { usuario: await chamar('GET', '/eu') }; } catch (e) { if (![401, 403].includes(e.status)) throw e; guardar(null); }
+      return { usuario: null };
     }
-    case '/entrar':
-    case '/primeiro-acesso': {
+    case '/entrar': {
       guardar(null);
-      if (rota === '/primeiro-acesso') await chamar('POST', rota, corpo);
       await abrirSessao('password', { email: String(corpo.email).trim().toLowerCase(), password: corpo.senha });
       try { return await chamar('GET', '/eu'); } catch (e) { const t = sessao?.acesso; guardar(null); if (t) encerrar(t).catch(() => {}); throw e; }
     }

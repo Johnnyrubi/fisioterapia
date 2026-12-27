@@ -21,7 +21,7 @@ const caso = (nome, fn, opcoes) => test(nome, { timeout: 30_000 }, async () => {
   pg.on('pageerror', e => problemas.push(e.message));
   pg.on('console', m => { if (m.type() === 'error') problemas.push(m.text()); });
   await pg.clock.install();
-  await pg.goto(base);
+  await pg.goto(base + 'entrar.html');
   await fn(pg);
   assert.deepEqual(problemas, []);
   await ctx.close();
