@@ -21,4 +21,6 @@ Nome da clínica e tempo da sessão ficam em `public/config.js`. Campos dos cada
 
 Publique a pasta `dist/`. O arquivo `_headers` já funciona no Netlify e no Cloudflare Pages. O GitHub Pages ignora esse arquivo, então lá o site fica sem as proteções de cabeçalho.
 
+As regras de negócio estão em [REGRAS.md](REGRAS.md).
+
 Para usar com um servidor de verdade, troque `public/api.js` pela versão que chama o servidor e leia [SEGURANCA.md](SEGURANCA.md) antes.

@@ -1,0 +1,80 @@
+# Regras de negócio
+
+O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobranças ou permissões.
+"Decidido" veio do dono do produto. "Adotado" é uma escolha provisória, feita para o sistema funcionar, e pode mudar.
+
+## Cadastros e como se ligam
+
+    Paciente ──< Contrato >── Serviço
+                    │
+                    └──< Cobrança
+
+- **Serviço:** o que a clínica vende e o preço atual.
+- **Contrato:** o que um paciente fechou, por quanto e desde quando.
+- **Cobrança:** cada valor a receber, com vencimento e pagamento.
+- O paciente não tem "tipo". A mesma pessoa pode ter consulta avulsa e plano. (decidido)
+
+## Serviços
+
+- Três modalidades: Consulta, Sessão e Plano. (decidido)
+- Sessão é individual. (decidido)
+- Plano reúne várias sessões em dias diferentes, 2 ou 4 vezes na semana. (decidido)
+- Plano pode ser pago por mês, trimestre ou ano. (decidido) Basta oferecer uma dessas formas. (adotado)
+- Serviço inativo não aparece em contratos novos. Os contratos antigos continuam. (adotado)
+
+## Contratos
+
+- O contrato guarda uma **cópia** do nome, do valor, da frequência e da renovação do serviço. Mudar o serviço não altera quem já fechou. (adotado)
+- O valor combinado pode ser diferente do preço do serviço, para descontos. (adotado)
+- O número de dias escolhidos é igual à frequência do plano. (adotado)
+- Contratos não são apagados, só cancelados. Paciente ou serviço com contrato também não pode ser apagado. (adotado)
+
+| Situação | Quando |
+|---|---|
+| Avulso | Consulta ou sessão, sem renovação |
+| Ativo | Plano dentro do período, ou com renovação automática |
+| Vence em breve | Plano manual a 10 dias ou menos do fim |
+| Vencido | Plano manual que chegou ao fim |
+| Cancelado | Cancelado por alguém da clínica |
+
+### Renovação
+
+- **Automática:** a cobrança do próximo período é criada 10 dias antes do vencimento, com o mesmo valor. (adotado)
+- **Manual:** alguém da clínica renova e pode mudar o valor. Dentro do prazo, o período novo emenda no anterior. Vencido, recomeça no dia da renovação, sem cobrar o tempo parado. (adotado)
+
+### Cancelamento
+
+- O que já venceu continua devido. O que ainda ia vencer é retirado. (adotado)
+- O sistema não calcula devolução. (adotado)
+
+## Cobranças
+
+- A primeira vence no início do contrato. As seguintes, a cada 1, 3 ou 12 meses, no mesmo dia. Dia 31 vira o último dia nos meses curtos e volta ao 31 depois. (adotado)
+- Paga, A vencer ou Atrasada. No dia do vencimento ainda não está atrasada. (adotado)
+- O recebimento é registrado à mão, com data e meio de pagamento, e pode ser desfeito. Não há pagamento parcial. (adotado)
+- "Recebido no mês" conta pela data em que o dinheiro entrou, não pelo vencimento. (adotado)
+- Valores são guardados em centavos, como número inteiro.
+
+## Permissões
+
+| | Equipe | Administração |
+|---|---|---|
+| Pacientes, fisioterapeutas, serviços, contratos | Sim | Sim |
+| Finanças e Acessos | Não | Sim |
+
+- Conta criada pela própria pessoa só entra depois de liberada pela administração. (adotado)
+- A sessão termina após 15 minutos sem uso. (adotado)
+
+## Ainda sem resposta
+
+1. Quem falta a uma sessão do plano pode repor? Com quanta antecedência pode desmarcar?
+2. Existem aulas em grupo, com limite de vagas?
+3. A clínica atende por convênio? Nesse caso, quem paga não é o paciente.
+4. Quem cancela um plano trimestral ou anual no meio recebe algo de volta?
+
+## Onde está no código
+
+- `public/cadastros.js`: campos e validação.
+- `public/financas.js`: renovação, vencimentos e totais.
+- `public/api.js`: simulação do servidor, com permissões e regras de gravação.
+- `testes/`: cada regra acima tem um teste, menos as que são só de tela.
