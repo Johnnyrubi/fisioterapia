@@ -22,6 +22,8 @@ As regras em `public/api.js` são uma simulação: quem abre o navegador consegu
 - [ ] Limitar tentativas de login e de código, por conta e por IP.
 - [ ] No cadastro público, não revelar se um e-mail ou telefone já existe.
 - [ ] Usar sempre o preço guardado no servidor, nunca um valor de cobrança enviado pelo navegador.
+- [ ] Finanças só para a administração, e registro de quem deu baixa ou desfez cada recebimento.
+- [ ] Gerar as cobranças da renovação automática em uma tarefa diária, sem repetir o mesmo vencimento.
 - [ ] Consultas ao banco sempre com parâmetros.
 - [ ] Registrar quem viu, alterou ou excluiu cada paciente.
 - [ ] Cópias de segurança cifradas e com restauração testada.

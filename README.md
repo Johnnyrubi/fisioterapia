@@ -1,6 +1,6 @@
 # Leve Fisioterapia
 
-Sistema de cadastros para clínica: pacientes, fisioterapeutas, serviços e acessos da equipe.
+Sistema de cadastros para clínica: pacientes, fisioterapeutas, serviços, contratos e acessos da equipe.
 
 **Esta versão é uma demonstração, sem servidor.** Os dados são fictícios e somem ao recarregar. Não cadastre pacientes reais nela.
 
@@ -15,7 +15,7 @@ Precisa do Node 22 ou mais novo.
     npm run test:navegador    # telas em um navegador de verdade
     npm run build             # gera dist/, a pasta que vai para o ar
 
-Nome da clínica e tempo da sessão ficam em `public/config.js`. Campos dos cadastros, em `public/cadastros.js`.
+Nome da clínica e tempo da sessão ficam em `public/config.js`. Campos dos cadastros, em `public/cadastros.js`. Regras de renovação e cobrança, em `public/financas.js`.
 
 ## Colocar no ar
 

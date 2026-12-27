@@ -47,7 +47,32 @@ export const CADASTROS = {
     colunas: ['nome', 'modalidade', 'valor', 'situacao'],
     aoMenosUm: { campos: ['valor_mensal', 'valor_trimestral', 'valor_anual'], quando: { modalidade: ['Plano'] }, erro: 'Preencha o valor de pelo menos uma forma de pagamento' },
   },
+  // Liga um paciente a um serviço. "extras" são colunas calculadas, que não aparecem na ficha.
+  contratos: {
+    titulo: 'Contratos', um: 'contrato',
+    campos: [
+      { id: 'paciente_id', rotulo: 'Paciente', tipo: 'ref', de: 'pacientes', obrigatorio: true, largo: true },
+      { id: 'servico_id', rotulo: 'Serviço', tipo: 'ref', de: 'servicos', obrigatorio: true, largo: true },
+      { id: 'forma', rotulo: 'Forma de pagamento', tipo: 'opcao', opcoes: ['Avulso', 'Mensal', 'Trimestral', 'Anual'], obrigatorio: true },
+      { id: 'valor', rotulo: 'Valor combinado', tipo: 'dinheiro', obrigatorio: true, ajuda: 'Vem do serviço. Mude se houver desconto' },
+      { id: 'inicio', rotulo: 'Início', tipo: 'dia', obrigatorio: true, ajuda: 'A primeira cobrança vence neste dia' },
+      { id: 'dias', rotulo: 'Dias da semana', tipo: 'dias', obrigatorio: true, largo: true, quando: { forma: ['Mensal', 'Trimestral', 'Anual'] } },
+    ],
+    extras: [
+      { id: 'nome', rotulo: 'Paciente', tipo: 'texto' }, { id: 'servico', rotulo: 'Serviço', tipo: 'texto' }, { id: 'fim', rotulo: 'Período até', tipo: 'dia' },
+      { id: 'pagamento', rotulo: 'Pagamento', tipo: 'texto' },
+      { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Ativo', 'Vence em breve', 'Vencido', 'Avulso', 'Cancelado'] },
+    ],
+    colunas: ['nome', 'servico', 'valor', 'fim', 'pagamento', 'situacao'],
+  },
 };
+
+// Dados pedidos ao dar baixa em uma cobrança.
+export const CAMPOS_RECEBER = [
+  { id: 'pago_em', rotulo: 'Recebido em', tipo: 'data', obrigatorio: true },
+  { id: 'meio', rotulo: 'Meio de pagamento', tipo: 'opcao', opcoes: ['Pix', 'Cartão de crédito', 'Cartão de débito', 'Dinheiro', 'Transferência'], obrigatorio: true },
+];
+export const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 // Dados que cada pessoa edita em Minha conta.
 export const CAMPOS_CONTA = [
@@ -114,11 +139,11 @@ export function lerDinheiro(v) {
 /** O campo vale para estes dados? Campos com "quando" dependem de outro campo. */
 export const seAplica = (c, dados) => !c.quando || Object.entries(c.quando).every(([k, aceitos]) => aceitos.includes(dados?.[k]));
 
-function dataValida(v) {
+function dataValida(v, futuro = false) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;
   const d = new Date(+m[1], m[2] - 1, +m[3]);
-  return d.getMonth() === m[2] - 1 && d.getDate() === +m[3] && d <= new Date() && +m[1] >= 1900;
+  return d.getMonth() === m[2] - 1 && d.getDate() === +m[3] && (futuro ? +m[1] <= 2100 : d <= new Date()) && +m[1] >= 1900;
 }
 
 /** Confere e normaliza um cadastro. Devolve { valores, erros }. */
@@ -151,6 +176,12 @@ export function validarCampos(campos, dados) {
       if (!emailValido(v)) erros[c.id] = 'E-mail inválido. Exemplo: nome@email.com';
     }
     if (v && c.tipo === 'data' && !dataValida(v)) erros[c.id] = 'Data inválida ou no futuro';
+    if (v && c.tipo === 'dia' && !dataValida(v, true)) erros[c.id] = 'Data inválida';
+    if (v && c.tipo === 'dias') {
+      const pedidos = v.split(',');
+      if (pedidos.every(d => DIAS.includes(d))) v = DIAS.filter(d => pedidos.includes(d)).join(',');
+      else erros[c.id] = 'Escolha os dias da lista';
+    }
     if (v && c.tipo === 'opcao' && !c.opcoes.includes(v)) erros[c.id] = 'Escolha uma opção da lista';
     if (v && c.tipo === 'ref' && !/^\d{1,12}$/.test(v)) erros[c.id] = 'Escolha uma opção da lista';
     if (c.tipo === 'caixa') v = ['1', 'true', 'on'].includes(v) ? '1' : '';
@@ -191,6 +222,8 @@ export function precos(s) {
 export function formatar(tipo, v) {
   if (!v) return '';
   if (tipo === 'dinheiro') return /^\d+$/.test(v) ? reais.format(v / 100) : v;
+  if (tipo === 'dia') return v.split('-').reverse().join('/');
+  if (tipo === 'dias') return v.split(',').join(', ').replace(/, ([^,]+)$/, ' e $1');
   if (tipo === 'cpf') return v.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
   if (tipo === 'telefone') return v.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
   return v;

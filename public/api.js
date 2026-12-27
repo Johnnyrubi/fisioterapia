@@ -1,7 +1,8 @@
 // Versão de demonstração: substitui public/api.js, sem servidor.
 // Os dados são fictícios e ficam só na memória da página.
 import { PLANOS, PLANO_INICIAL } from './planos.js';
-import { CADASTROS, CAMPOS_CONTA, validar, validarCampos, validarUsuario, erroSenha } from './cadastros.js';
+import { CADASTROS, CAMPOS_CONTA, validar, validarCampos, validarUsuario, erroSenha, CAMPOS_RECEBER, lerDinheiro } from './cadastros.js';
+import { hoje, somarDias, somarMeses, formas, fimDe, situacaoContrato, situacaoCobranca, pagamentoDe, renovarSozinho, MESES } from './financas.js';
 
 export const demonstracao = {
   email: 'demo@exemplo.com', senha: 'demonstracao',
@@ -37,7 +38,7 @@ const banco = {
     s(32, 'Consulta', 'Consulta de retorno', { valor: '12000' }),
     s(33, 'Sessão', 'Sessão individual', { valor: '11000' }),
     s(34, 'Plano', 'Plano 2 vezes', { frequencia: '2 vezes na semana', renovacao: 'Automática', valor_mensal: '64000', valor_trimestral: '180000', valor_anual: '660000' }),
-    s(35, 'Plano', 'Plano 4 vezes', { frequencia: '4 vezes na semana', renovacao: 'Automática', valor_mensal: '112000', valor_trimestral: '315000', valor_anual: '1140000' }),
+    s(35, 'Plano', 'Plano 4 vezes', { frequencia: '4 vezes na semana', renovacao: 'Manual', valor_mensal: '112000', valor_trimestral: '315000', valor_anual: '1140000' }),
   ],
   usuarios: [eu],
   profissionais: [
@@ -54,6 +55,36 @@ const banco = {
     p(16, 'Lívia Moretti', '1999-03-02', '11900000016', 'Dor cervical e tensão', '', 'Aguardando avaliação', '', ''),
   ],
 };
+
+/* ---------- Contratos e cobranças ---------- */
+const contratos = [], cobrancas = [];
+const cobrar = (c, vencimento) => cobrancas.push({ id: ++proximo, contrato_id: c.id, valor: c.valor, vencimento, pago_em: '', meio: '' });
+function atualizarCobrancas() { for (const c of contratos) for (const v of renovarSozinho(c, hoje())) cobrar(c, v); }
+/** O contrato guarda uma cópia do que foi combinado: mudar o serviço depois não altera quem já fechou. */
+function contratar(v) {
+  const s = banco.servicos.find(x => String(x.id) === v.servico_id);
+  const c = { id: ++proximo, ...v, servico: s.nome, frequencia: s.frequencia, renovacao: s.renovacao, base: v.inicio, periodos: 1, cancelado_em: '' };
+  contratos.push(c);
+  cobrar(c, c.inicio);
+  atualizarCobrancas();
+  return c;
+}
+const nomeDe = c => banco.pacientes.find(x => String(x.id) === c.paciente_id)?.nome ?? '';
+const verContrato = c => ({ ...c, nome: nomeDe(c), fim: fimDe(c), situacao: situacaoContrato(c, hoje()), pagamento: pagamentoDe(cobrancas.filter(k => k.contrato_id === c.id), hoje()) });
+function verCobranca(k) {
+  const c = contratos.find(x => x.id === k.contrato_id);
+  return { ...k, nome: nomeDe(c), descricao: c.servico, forma: c.forma, situacao: situacaoCobranca(k, hoje()) };
+}
+{ // Exemplos, sempre em volta da data de hoje
+  const d = hoje(), novo = (paciente_id, servico_id, forma, valor, inicio, dias = '') => contratar({ paciente_id, servico_id, forma, valor, inicio, dias });
+  const pagar = (c, quantas, meio) => cobrancas.filter(k => k.contrato_id === c.id).slice(0, quantas).forEach(k => Object.assign(k, { pago_em: k.vencimento, meio }));
+  pagar(novo('11', '34', 'Mensal', '64000', somarMeses(somarDias(d, -4), -2), 'ter,qui'), 2, 'Pix');
+  pagar(novo('12', '35', 'Trimestral', '315000', somarMeses(somarDias(d, 6), -3), 'seg,ter,qui,sex'), 1, 'Cartão de crédito');
+  novo('13', '34', 'Mensal', '60000', somarDias(d, 3), 'seg,qua');
+  novo('14', '31', 'Avulso', '18000', somarDias(d, 1));
+  pagar(novo('15', '33', 'Avulso', '11000', somarDias(d, -1)), 1, 'Dinheiro');
+}
+
 const falha = (status, m, erros) => { throw Object.assign(new Error(m), { status, erros }); };
 const conferir = erros => { if (Object.keys(erros).length) falha(422, 'Confira os campos destacados', erros); };
 
@@ -122,6 +153,66 @@ export async function api(metodo, rota, corpo = {}) {
     return {};
   }
   const [, nome, id, acao] = rota.split('/');
+  if (nome === 'contratos') {
+    atualizarCobrancas();
+    if (metodo === 'GET') return contratos.map(verContrato);
+    const c = contratos.find(x => x.id === +id);
+    if (id && !c) falha(404, 'Este contrato não existe mais');
+    if (c?.cancelado_em) falha(409, 'Este contrato foi cancelado');
+    const conferirDias = (v, frequencia, erros) => {
+      const n = parseInt(frequencia, 10);
+      if (!erros.dias && v.dias.split(',').length !== n) erros.dias = `Escolha ${n} dias, a frequência deste plano`;
+    };
+    if (metodo === 'POST' && !id) {
+      const { valores, erros } = validar('contratos', corpo);
+      const s = banco.servicos.find(x => String(x.id) === valores.servico_id);
+      if (!erros.paciente_id && !banco.pacientes.some(x => String(x.id) === valores.paciente_id)) erros.paciente_id = 'Escolha um paciente da lista';
+      if (!erros.servico_id && s?.situacao !== 'Ativo') erros.servico_id = 'Escolha um serviço ativo';
+      if (s && !erros.forma && !formas(s).includes(valores.forma)) erros.forma = 'Este serviço não oferece essa forma de pagamento';
+      if (s && !erros.forma && MESES[valores.forma]) conferirDias(valores, s.frequencia, erros);
+      if (!erros.inicio && (valores.inicio < somarMeses(hoje(), -12) || valores.inicio > somarMeses(hoje(), 12))) erros.inicio = 'Use uma data de até 12 meses antes ou depois de hoje';
+      conferir(erros);
+      return verContrato(contratar(valores));
+    }
+    if (acao === 'cancelar') {
+      c.cancelado_em = hoje();
+      // O que já venceu continua devido. O que ainda ia vencer deixa de ser cobrado.
+      for (let i = cobrancas.length; i--;) if (cobrancas[i].contrato_id === c.id && situacaoCobranca(cobrancas[i], hoje()) === 'A vencer') cobrancas.splice(i, 1);
+      return verContrato(c);
+    }
+    if (acao === 'renovar') {
+      if (!['Vencido', 'Vence em breve'].includes(situacaoContrato(c, hoje()))) falha(409, 'Este contrato ainda não precisa ser renovado');
+      const valor = lerDinheiro(corpo.valor ?? '');
+      if (!valor) conferir({ valor: 'Valor inválido. Exemplo: 150,00' });
+      // Dentro do prazo, emenda no fim do período. Vencido, recomeça hoje, sem cobrar o tempo parado.
+      Object.assign(c, { valor, base: fimDe(c) > hoje() ? fimDe(c) : hoje(), periodos: 1 });
+      cobrar(c, c.base);
+      return verContrato(c);
+    }
+    if (metodo === 'PUT' && !acao && MESES[c.forma]) {
+      const { valores, erros } = validarCampos(CADASTROS.contratos.campos.filter(x => x.id === 'dias').map(x => ({ ...x, quando: null })), corpo);
+      conferirDias(valores, c.frequencia, erros);
+      conferir(erros);
+      c.dias = valores.dias;
+      return verContrato(c);
+    }
+    falha(405, 'Contratos não são apagados. Use Cancelar para manter o histórico');
+  }
+  if (nome === 'financas') {
+    if (!atual.admin) falha(403, 'Só a administração vê as finanças');
+    atualizarCobrancas();
+    if (metodo === 'GET') return cobrancas.map(verCobranca);
+    const k = cobrancas.find(x => x.id === +id);
+    if (!k) falha(404, 'Esta cobrança não existe mais');
+    if (acao === 'receber') {
+      if (k.pago_em) falha(409, 'Esta cobrança já foi recebida');
+      const { valores, erros } = validarCampos(CAMPOS_RECEBER, corpo);
+      conferir(erros);
+      return verCobranca(Object.assign(k, valores));
+    }
+    if (acao === 'desfazer') return verCobranca(Object.assign(k, { pago_em: '', meio: '' }));
+    falha(405, 'Ação não permitida');
+  }
   if (!Object.hasOwn(banco, nome)) falha(404, 'Endereço não encontrado');
   if (nome === 'usuarios' && !atual.admin) falha(403, 'Só a administração gerencia os acessos');
   const lista = banco[nome], existente = lista.find(l => l.id === +id);
@@ -131,6 +222,8 @@ export async function api(metodo, rota, corpo = {}) {
   if (metodo === 'DELETE') {
     if (nome === 'usuarios' && existente === atual) falha(409, 'Para excluir a sua conta, use Minha conta');
     if (nome === 'usuarios') delete senhas[id];
+    if (nome === 'pacientes' && contratos.some(c => c.paciente_id === id)) falha(409, 'Este paciente tem contratos. Para manter o histórico financeiro, mude a situação dele para Alta');
+    if (nome === 'servicos' && contratos.some(c => c.servico_id === id)) falha(409, 'Este serviço tem contratos. Mude a situação dele para Inativo');
     banco[nome] = lista.filter(l => l.id !== +id);
     if (nome === 'profissionais') banco.pacientes.forEach(x => { if (x.profissional_id === id) x.profissional_id = ''; });
     return {};

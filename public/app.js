@@ -1,17 +1,18 @@
 import { api, demonstracao } from './api.js';
 import { PLANOS } from './planos.js';
-import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
+import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, DIAS, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
 import { CLINICA, SESSAO } from './config.js';
 import { criarColuna } from './coluna.js';
 import { indexar, filtrar, contar, simples } from './lista.js';
+import { hoje, formas, PRECO, MESES } from './financas.js';
 import { criarVigia } from './inatividade.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const PAGINA = 50;
 
-let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [];
-const dados = { pacientes: [], profissionais: [], servicos: [], usuarios: [] };
+let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [], buscaInicial = '';
+const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], usuarios: [] };
 
 document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
 document.querySelectorAll('[data-nome]').forEach(e => { e.textContent = CLINICA.nome; });
@@ -24,7 +25,7 @@ function avisar(t) {
   clearTimeout(relogio);
   ($('dialog[open]') ?? document.body).append(avisoEl); // por cima do painel aberto
   avisoEl.textContent = t;
-  relogio = setTimeout(() => { avisoEl.textContent = ''; }, 4000);
+  relogio = setTimeout(() => { avisoEl.textContent = ''; }, Math.max(4000, t.length * 75));
 }
 
 function mostrarErros(form, e) {
@@ -267,14 +268,15 @@ async function abrirSistema(u) {
 async function navegar() {
   if (!usuario) return;
   const h = location.hash.slice(1);
-  secao = Object.hasOwn(CADASTROS, h) || (h === 'usuarios' && usuario.admin) ? h : 'pacientes';
-  busca = filtro = '';
+  secao = Object.hasOwn(CADASTROS, h) || (Object.hasOwn(RESTRITAS, h) && usuario.admin) ? h : 'pacientes';
+  busca = buscaInicial;
+  buscaInicial = filtro = '';
   limite = PAGINA;
   document.querySelectorAll('#menu a').forEach(a =>
     a.hash === '#' + secao ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const pedida = secao;
   try {
-    const precisa = [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de)])];
+    const precisa = [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de), ...(secao === 'pacientes' ? ['contratos'] : [])])];
     const listas = await Promise.all(precisa.map(k => api('GET', '/' + k)));
     if (pedida !== secao || !usuario) return;
     precisa.forEach((k, i) => { dados[k] = listas[i]; });
@@ -293,17 +295,21 @@ const ACESSOS = { titulo: 'Acessos', um: 'acesso', colunas: ['nome', 'email', 't
   { id: 'senha', rotulo: 'Senha inicial', tipo: 'senha', largo: true, obrigatorio: true, medir: true, ajuda: 'A pessoa pode trocar depois de entrar' },
   { id: 'admin', rotulo: 'Pode gerenciar os acessos da equipe', tipo: 'caixa', largo: true },
 ] };
-const def = () => CADASTROS[secao] ?? ACESSOS;
+const RESTRITAS = { usuarios: ACESSOS }; // só para a administração
+const def = () => CADASTROS[secao] ?? RESTRITAS[secao];
+const colunasDe = d => [...(d.extras ?? []), ...d.campos];
+const real = centavos => formatar('dinheiro', String(centavos));
+
 
 function desenharSecao() {
-  const d = def(), campoFiltro = d.campos.find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
-  indice = indexar(dados[secao], d.campos, dados);
+  const d = def(), campoFiltro = colunasDe(d).find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
+  indice = indexar(dados[secao], colunasDe(d), dados);
   const quantos = opcoes && contar(indice, opcoes, campoFiltro.id);
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
   $('#conteudo').innerHTML = `
     <div class="topo"><h1>${d.titulo}</h1><button class="primario" data-acao="novo">Cadastrar ${d.um}</button></div>
     <div class="filtros" ${indice.length ? '' : 'hidden'}>
-      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${d.campos.some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
+      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
       ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
     </div>
     <p class="contagem" role="status"></p><div id="lista"></div>`;
@@ -315,21 +321,33 @@ function celula(c, x) {
   const l = x.linha, t = esc(x.textos[c.id]);
   if (c.id === 'admin') return !l.admin && l.aprovado === false ? '<span class="situacao aguardando">Aguardando liberação</span>' : l.admin ? 'Administração' : 'Equipe';
   if (c.id === 'situacao') return `<span class="situacao ${simples(l.situacao).split(' ')[0].replace(/\W/g, '')}">${t}</span>`;
-  if (c.id === 'nome' && secao === 'pacientes' && !l.termo) return `${t} <span class="falta">Falta o termo assinado</span>`;
+  if (c.id === 'nome' && secao === 'pacientes') return `${t}${l.termo ? '' : ' <span class="falta">Falta o termo assinado</span>'}${eloContrato(l)}`;
+  if (c.id === 'pagamento') return t && `<span class="situacao ${simples(l.pagamento).split(' ')[0]}">${t}</span>`;
+  if (secao === 'contratos' && c.id === 'servico' && MESES[l.forma]) return `${t} <span class="detalhe">${esc(formatar('dias', l.dias))}, renovação ${esc(l.renovacao.toLowerCase())}</span>`;
+  if (secao === 'contratos' && c.id === 'valor') return `${t}${{ Mensal: ' por mês', Trimestral: ' por trimestre', Anual: ' por ano' }[l.forma] ?? ''}`;
   if (secao === 'servicos' && c.id === 'nome' && l.modalidade === 'Plano')
     return `${t} <span class="detalhe">${esc(l.frequencia)}, renovação ${esc(l.renovacao.toLowerCase())}</span>`;
   if (secao === 'servicos' && c.id === 'valor') return `<span class="precos">${precos(l).map(p =>
     `<span><b>${esc(p.valor)}</b> ${p.periodo}${p.porMes ? ` <small>equivale a ${esc(p.porMes)} por mês</small>` : ''}</span>`).join('')}</span>`;
-  return t;
+  return c.tipo === 'dia' && t ? `<span class="inteiro">${t}</span>` : t;
+}
+/** No paciente: o contrato dele e se está pago. Sem contrato, atalho para criar um. */
+function eloContrato(l) {
+  const dele = dados.contratos.filter(c => c.paciente_id === String(l.id) && !c.cancelado_em);
+  const c = dele.find(x => x.pagamento === 'Atrasado') ?? dele.find(x => MESES[x.forma]) ?? dele.at(-1);
+  return c ? `<button type="button" class="elo ${c.pagamento === 'Atrasado' ? 'ruim' : ''}" data-acao="ver-contratos" data-id="${+l.id}">${esc(c.servico)}: ${esc(c.pagamento.toLowerCase())}</button>`
+    : `<button type="button" class="elo" data-acao="contratar" data-id="${+l.id}">Criar contrato</button>`;
 }
 function acoes(l) {
   const b = (acao, t) => `<button data-acao="${acao}" data-id="${+l.id}" aria-label="${t} ${esc(l.nome)}">${t}</button>`;
+  if (secao === 'contratos') return l.cancelado_em ? '' :
+    (['Vencido', 'Vence em breve'].includes(l.situacao) ? b('renovar', 'Renovar') : '') + (MESES[l.forma] ? b('dias', 'Dias') : '') + (l.situacao === 'Avulso' && l.pagamento === 'Em dia' ? '' : b('cancelar', 'Cancelar'));
   if (secao !== 'usuarios') return b('editar', 'Editar') + b('excluir', 'Excluir');
   return (l.aprovado === false ? b('liberar', 'Liberar') : '') + (l.id === usuario.id ? '' : b('excluir', 'Excluir'));
 }
 
 function desenharLista() {
-  const d = def(), cols = d.colunas.map(id => d.campos.find(c => c.id === id));
+  const d = def(), cols = d.colunas.map(id => colunasDe(d).find(c => c.id === id));
   const rotulo = c => c.id === 'admin' ? 'Permissão' : c.rotulo;
   if (!indice.length) {
     $('.contagem').textContent = '';
@@ -370,6 +388,7 @@ $('#conteudo').addEventListener('click', ev => {
   if (b.dataset.acao === 'editar') abrirFicha(linha);
   if (b.dataset.acao === 'excluir') confirmarExclusao(linha);
   if (b.dataset.acao === 'liberar') confirmarLiberacao(linha);
+  ACOES[b.dataset.acao]?.(linha);
   if (b.dataset.acao === 'mais') {
     const antes = limite;
     limite += PAGINA;
@@ -386,18 +405,20 @@ function campo(c, v = '') {
   const op = (valor, t) => `<option value="${esc(valor)}" ${String(valor) === String(v) ? 'selected' : ''}>${esc(t)}</option>`;
   let corpo;
   if (c.tipo === 'caixa') return `<div class="caixa largo"><label for="${id}"><input type="checkbox" value="1" ${attrs} ${v ? 'checked' : ''}>${c.rotulo}</label></div>`;
+  if (c.tipo === 'dias') return `<div class="largo" data-campo="${c.id}"><fieldset class="opcoes dias"><legend>${c.rotulo}</legend>${DIAS.map(d =>
+    `<label><input type="checkbox" data-dia="${d}" ${String(v).split(',').includes(d) ? 'checked' : ''}>${d}</label>`).join('')}</fieldset><input type="hidden" ${attrs} value="${esc(v)}">${ajuda}</div>`;
   if (c.tipo === 'area') corpo = `<textarea ${attrs} maxlength="4000">${esc(v)}</textarea>`;
   else if (c.tipo === 'opcao') corpo = `<select ${attrs}>${c.opcoes.map(o => op(o, o)).join('')}</select>`;
-  else if (c.tipo === 'ref') corpo = `<select ${attrs}>${op('', 'Definir depois')}${dados[c.de].map(x => op(x.id, x.nome)).join('')}</select>`;
+  else if (c.tipo === 'ref') corpo = `<select ${attrs}>${op('', c.obrigatorio ? 'Escolha' : 'Definir depois')}${dados[c.de].filter(x => x.situacao !== 'Inativo').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => op(x.id, x.nome)).join('')}</select>`;
   else if (c.tipo === 'senha') corpo = `<div class="senha"><input type="password" ${attrs} autocomplete="${c.auto ?? 'new-password'}" ${c.medir ? 'data-medir' : ''}><button type="button" class="ver" aria-controls="${id}">Mostrar</button></div>`;
   else {
-    const tipo = { data: 'date', email: 'email', telefone: 'tel' }[c.tipo] ?? 'text';
-    corpo = `<input type="${tipo}" ${attrs} ${{ cpf: 'inputmode="numeric"', dinheiro: 'inputmode="decimal" placeholder="R$ 0,00"' }[c.tipo] ?? ''} maxlength="200" autocomplete="off" value="${esc(formatar(c.tipo, v))}">`;
+    const tipo = { data: 'date', dia: 'date', email: 'email', telefone: 'tel' }[c.tipo] ?? 'text';
+    corpo = `<input type="${tipo}" ${attrs} ${{ cpf: 'inputmode="numeric"', dinheiro: 'inputmode="decimal" placeholder="R$ 0,00"' }[c.tipo] ?? ''} maxlength="200" autocomplete="off" value="${esc(c.tipo === 'dia' ? v : formatar(c.tipo, v))}">`;
   }
   return `<div class="${c.largo ? 'largo' : ''}" data-campo="${c.id}">${rot}${corpo}${ajuda}</div>`;
 }
 
-function formulario(titulo, botao, campos, valores, acao) {
+function formulario(titulo, botao, campos, valores, acao, aoMudar) {
   const dlg = $('#ficha');
   dlg.innerHTML = `<form novalidate><div class="corpo-ficha"><h2 id="ficha-titulo">${titulo}</h2><p class="alerta" role="alert" hidden></p>
     <div class="campos">${campos.map(c => campo(c, valores?.[c.id])).join('')}</div></div>
@@ -410,13 +431,22 @@ function formulario(titulo, botao, campos, valores, acao) {
     const agora = Object.fromEntries(new FormData(form));
     for (const c of dependentes) form.elements[c.id].disabled = form.querySelector(`[data-campo="${c.id}"]`).hidden = !seAplica(c, agora);
   };
+  aoMudar?.(form);
   ajustar();
-  if (dependentes.length) form.addEventListener('change', ajustar);
+  form.addEventListener('change', ev => {
+    if (ev.target.dataset.dia) {
+      form.elements.dias.value = [...form.querySelectorAll('[data-dia]:checked')].map(x => x.dataset.dia).join(',');
+      limparErro(form.elements.dias);
+    }
+    aoMudar?.(form, ev.target);
+    ajustar();
+  });
   fichaInicial = retrato();
   dlg.querySelector('input, select').focus();
 }
 
 function abrirFicha(linha) {
+  if (secao === 'contratos') return abrirContrato();
   const d = def(), onde = secao;
   formulario(`${linha ? 'Editar' : 'Cadastrar'} ${d.um}`, linha ? 'Salvar alterações' : `Cadastrar ${d.um}`, d.campos, linha, async v => {
     const salvo = await api(linha ? 'PUT' : 'POST', `/${onde}${linha ? '/' + linha.id : ''}`, v);
@@ -425,6 +455,50 @@ function abrirFicha(linha) {
     avisar(linha ? 'Alterações salvas' : `${d.um[0].toUpperCase() + d.um.slice(1)} cadastrado`);
   });
 }
+
+/* ---------- Contratos e cobranças ---------- */
+/** Ficha de contrato: ao escolher o serviço, mostra as formas de pagamento dele e sugere o preço. */
+async function abrirContrato(paciente) {
+  try {
+    [dados.pacientes, dados.servicos] = await Promise.all([api('GET', '/pacientes'), api('GET', '/servicos')]);
+  } catch (e) { return e.status === 401 ? sessaoTerminou(e) : avisar(e.message); }
+  const onde = secao;
+  formulario('Cadastrar contrato', 'Cadastrar contrato', CADASTROS.contratos.campos, { paciente_id: paciente?.id ?? '', inicio: hoje() }, async v => {
+    const salvo = await api('POST', '/contratos', v);
+    dados.contratos = [...dados.contratos, salvo];
+    if (secao === onde) desenharSecao();
+    avisar('Contrato criado, com a primeira cobrança');
+  }, (form, alvo) => {
+    const f = form.elements, s = dados.servicos.find(x => String(x.id) === f.servico_id.value);
+    if (!alvo || alvo === f.servico_id) f.forma.innerHTML = (s ? formas(s) : ['Avulso']).map(x => `<option>${x}</option>`).join('');
+    if (s && (alvo === f.servico_id || alvo === f.forma)) { f.valor.value = real(s[PRECO[f.forma.value]]); limparErro(f.valor); }
+  });
+}
+const trocarLinha = (onde, salvo) => {
+  dados[onde] = dados[onde].map(l => l.id === salvo.id ? salvo : l);
+  if (secao === onde) desenharSecao();
+};
+const ACOES = {
+  contratar: l => abrirContrato(l),
+  'ver-contratos': l => { buscaInicial = l.nome; location.hash = 'contratos'; },
+  dias: l => formulario('Mudar dias da semana', 'Salvar dias', CADASTROS.contratos.campos.filter(c => c.id === 'dias').map(c => ({ ...c, quando: null, ajuda: esc(l.frequencia) })), l, async v => {
+    trocarLinha('contratos', await api('PUT', `/contratos/${l.id}`, v));
+    avisar('Dias alterados');
+  }),
+  renovar(l) {
+    const s = dados.servicos.find(x => String(x.id) === l.servico_id), agora = s?.[PRECO[l.forma]];
+    const ajuda = agora && agora !== l.valor ? `O serviço custa hoje ${esc(real(agora))}` : 'Igual ao preço atual do serviço';
+    formulario('Renovar contrato', 'Renovar', [{ id: 'valor', rotulo: `Valor ${l.forma.toLowerCase()}`, tipo: 'dinheiro', obrigatorio: true, largo: true, ajuda }], l, async v => {
+      trocarLinha('contratos', await api('POST', `/contratos/${l.id}/renovar`, v));
+      avisar('Contrato renovado, com uma nova cobrança');
+    });
+  },
+  cancelar: l => perguntar('Cancelar contrato?', `<b>${esc(l.nome)}</b>, ${esc(l.servico)}. O que já venceu continua em aberto, e as cobranças que ainda iam vencer são retiradas. Devoluções precisam ser combinadas à parte.`, 'Cancelar contrato', async () => {
+    trocarLinha('contratos', await api('POST', `/contratos/${l.id}/cancelar`));
+    $('#confirma').close();
+    avisar('Contrato cancelado');
+  }, 'Voltar'),
+};
 
 /** Pergunta antes de uma ação que não dá para desfazer. "titulo" e "html" já chegam escapados. */
 function perguntar(titulo, html, botao, acao, voltar = 'Cancelar') {

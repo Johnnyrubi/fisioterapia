@@ -36,7 +36,7 @@ caso('entra, busca, filtra e abre "Todos" de novo', async pg => {
   await pg.waitForFunction(() => document.querySelectorAll('#lista tbody tr').length === 1);
   await pg.fill('#busca', '');
   await pg.click('[data-filtro="Alta"]');
-  assert.deepEqual(await nomes(pg), ['Sérgio Tavares']);
+  assert.match((await nomes(pg)).join('|'), /^Sérgio Tavares[^|]*$/);
   await pg.click('[data-filtro=""]');
   assert.equal((await nomes(pg)).length, 6);
 });
@@ -95,6 +95,39 @@ caso('serviço: a ficha muda com a modalidade e o plano exige uma forma de pagam
   await pg.waitForSelector('#ficha', { state: 'hidden' });
   assert.match((await linha.innerText()).replace(/\s+/g, ' '), /R\$ 1\.500,00 por trimestre/);
 });
+caso('Johnny: cadastro, contrato do plano e situação de volta no paciente', async pg => {
+  await entrar(pg);
+  await pg.click('[data-acao=novo]');
+  await pg.fill('#f-nome', 'Johnny Teste');
+  await pg.fill('#f-nascimento', '1990-01-01');
+  await pg.fill('#f-telefone', '11987654321');
+  await pg.click('#ficha .primario');
+  const linha = pg.locator('#lista tr', { hasText: 'Johnny Teste' });
+  await linha.locator('[data-acao=contratar]').click();
+  await pg.selectOption('#f-servico_id', { label: 'Plano 2 vezes' });
+  assert.deepEqual(await pg.locator('#f-forma option').allInnerTexts(), ['Mensal', 'Trimestral', 'Anual']);
+  assert.match(await pg.inputValue('#f-valor'), /640,00/);
+  await pg.selectOption('#f-forma', 'Trimestral');
+  assert.match(await pg.inputValue('#f-valor'), /1\.800,00/);
+  await pg.check('[data-dia=seg]');
+  await pg.click('#ficha .primario');
+  assert.match(await pg.innerText('#f-dias-erro'), /Escolha 2 dias/);
+  await pg.check('[data-dia=qua]');
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  assert.match(await linha.innerText(), /Plano 2 vezes: a pagar/);
+  await linha.locator('.elo').click();
+  await pg.waitForFunction(() => document.querySelector('#conteudo h1').textContent === 'Contratos');
+  assert.equal(await pg.locator('#lista tbody tr').count(), 1);
+  assert.match(await linha.innerText(), /A pagar/);
+});
+caso('cabeçalho cabe em uma linha no computador', async pg => {
+  await entrar(pg);
+  for (const width of [1101, 1251, 1280, 1440, 1920]) {
+    await pg.setViewportSize({ width, height: 800 });
+    assert.ok(await pg.evaluate(() => document.querySelector('header').offsetHeight < 100 && document.documentElement.scrollWidth <= innerWidth), String(width));
+  }
+});
 caso('ficha alterada pergunta antes de fechar; ficha intacta fecha direto', async pg => {
   await entrar(pg);
   await pg.click('[data-acao=novo]');
@@ -138,7 +171,7 @@ for (const largura of [320, 390, 768, 1280]) for (const larga of [false, true])
     const sobra = () => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(await sobra() <= 0);
     await entrar(pg);
-    for (const h of ['pacientes', 'profissionais', 'servicos', 'usuarios']) {
+    for (const h of ['pacientes', 'profissionais', 'servicos', 'contratos', 'usuarios']) {
       await pg.click(`#menu a[href="#${h}"]`);
       assert.ok(await sobra() <= 0, h);
     }
