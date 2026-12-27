@@ -65,6 +65,19 @@ export const CADASTROS = {
     ],
     colunas: ['nome', 'servico', 'valor', 'fim', 'pagamento', 'situacao'],
   },
+  documentos: {
+    titulo: 'Documentos', um: 'documento', filtro: 'tipo', ordem: '-data',
+    campos: [
+      { id: 'paciente_id', rotulo: 'Paciente', tipo: 'ref', de: 'pacientes', obrigatorio: true, largo: true },
+      { id: 'tipo', rotulo: 'Tipo', tipo: 'opcao', opcoes: ['Foto', 'Texto'], obrigatorio: true },
+      { id: 'categoria', rotulo: 'Categoria', tipo: 'opcao', opcoes: ['Avaliação', 'Evolução', 'Exame', 'Outro'], obrigatorio: true },
+      { id: 'nome', rotulo: 'Título', tipo: 'texto', obrigatorio: true },
+      { id: 'data', rotulo: 'Data', tipo: 'data', obrigatorio: true },
+      { id: 'fotos', rotulo: 'Fotos', tipo: 'fotos', obrigatorio: true, largo: true, quando: { tipo: ['Foto'] }, ajuda: 'Até 6 fotos JPG, PNG ou WebP. A localização gravada na foto é retirada' },
+      { id: 'texto', rotulo: 'Texto', tipo: 'area', obrigatorio: true, largo: true, max: 20000, quando: { tipo: ['Texto'] } },
+    ],
+    colunas: ['nome', 'paciente_id', 'tipo', 'categoria', 'data'],
+  },
 };
 
 // Dados pedidos ao dar baixa em uma cobrança.
@@ -155,11 +168,12 @@ export function validar(tipo, dados) {
 export function validarCampos(campos, dados) {
   const valores = {}, erros = {};
   for (const c of campos) {
+    if (c.tipo === 'fotos') continue; // arquivos são conferidos à parte
     if (!seAplica(c, valores)) { valores[c.id] = ''; continue; }
     let v = c.tipo === 'area' ? limpar(dados?.[c.id]) : umaLinha(dados?.[c.id]);
     if (c.maiusculas) v = v.toUpperCase();
     if (!v && c.obrigatorio) erros[c.id] = `Preencha: ${c.rotulo.toLowerCase()}`;
-    if (v.length > (c.tipo === 'area' ? 4000 : 200)) erros[c.id] = 'Texto longo demais';
+    if (v.length > (c.max ?? (c.tipo === 'area' ? 4000 : 200))) erros[c.id] = 'Texto longo demais';
     if (v && c.tipo === 'cpf') {
       if (cpfValido(v)) v = digitos(v); else erros[c.id] = 'CPF inválido. Confira os 11 números';
     }

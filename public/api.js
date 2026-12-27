@@ -2,6 +2,7 @@
 // Os dados são fictícios e ficam só na memória da página.
 import { PLANOS, PLANO_INICIAL } from './planos.js';
 import { CADASTROS, CAMPOS_CONTA, validar, validarCampos, validarUsuario, erroSenha, CAMPOS_RECEBER, lerDinheiro } from './cadastros.js';
+import { MAX_FOTOS } from './fotos.js';
 import { hoje, somarDias, somarMeses, formas, fimDe, situacaoContrato, situacaoCobranca, pagamentoDe, renovarSozinho, MESES } from './financas.js';
 
 export const demonstracao = {
@@ -55,6 +56,17 @@ const banco = {
     p(16, 'Lívia Moretti', '1999-03-02', '11900000016', 'Dor cervical e tensão', '', 'Aguardando avaliação', '', ''),
   ],
 };
+
+/* ---------- Documentos ---------- */
+const texto = (id, paciente_id, nome, categoria, dias, conteudo) => ({ id, paciente_id, tipo: 'Texto', nome, categoria, data: somarDias(hoje(), -dias), texto: conteudo, fotos: [], autor: eu.nome, criado_em: new Date().toISOString(), alterado_em: '' });
+banco.documentos = [
+  texto(51, '11', 'Avaliação postural', 'Avaliação', 64, 'Dor lombar ao permanecer sentada por mais de 40 minutos.\nEncurtamento de isquiotibiais, mais evidente à direita.\n\nConduta: alongamento, fortalecimento do core e orientação sobre a cadeira de trabalho.'),
+  texto(52, '11', 'Evolução da semana', 'Evolução', 4, 'Relata melhora. Fica sentada por cerca de uma hora sem dor.\nManter os exercícios e aumentar a carga da ponte.'),
+  texto(53, '12', 'Reavaliação do tornozelo', 'Evolução', 9, 'Sem inchaço. Apoio em um pé só por 30 segundos, estável.\nLiberado para corrida leve.'),
+];
+// A lista leva só as miniaturas. O texto e as fotos inteiras saem ao abrir um documento.
+const resumoDoc = ({ texto: _, fotos, ...d }) => ({ ...d, minis: fotos.map(f => f.mini) });
+const jpeg = (b, max) => b instanceof Blob && b.type === 'image/jpeg' && b.size > 0 && b.size <= max;
 
 /* ---------- Contratos e cobranças ---------- */
 const contratos = [], cobrancas = [];
@@ -198,6 +210,27 @@ export async function api(metodo, rota, corpo = {}) {
     }
     falha(405, 'Contratos não são apagados. Use Cancelar para manter o histórico');
   }
+  if (nome === 'documentos' && metodo !== 'DELETE') {
+    const d = banco.documentos.find(x => x.id === +id);
+    if (id && !d) falha(404, 'Este documento não existe mais');
+    if (metodo === 'GET') return id ? { ...d, fotos: d.fotos.map(f => f.foto) } : banco.documentos.map(resumoDoc);
+    // O tipo e as fotos não mudam depois de guardados.
+    const { valores, erros } = validar('documentos', d ? { ...corpo, tipo: d.tipo } : corpo);
+    const paciente = banco.pacientes.find(x => String(x.id) === valores.paciente_id), fotos = d?.fotos ?? corpo.fotos ?? [];
+    if (!erros.paciente_id && !paciente) erros.paciente_id = 'Escolha um paciente da lista';
+    if (paciente && valores.tipo === 'Foto' && !paciente.termo) erros.paciente_id = 'Falta o termo de consentimento assinado. Sem ele, não guarde fotos deste paciente';
+    if (!d && valores.tipo === 'Foto') {
+      if (!Array.isArray(fotos) || !fotos.length) erros.fotos = 'Escolha pelo menos uma foto';
+      else if (fotos.length > MAX_FOTOS) erros.fotos = `Escolha no máximo ${MAX_FOTOS} fotos`;
+      else if (!fotos.every(f => jpeg(f?.foto, 4e6) && jpeg(f?.mini, 1e5))) erros.fotos = 'Uma das fotos não pôde ser lida';
+    }
+    conferir(erros);
+    const agora = new Date().toISOString();
+    if (d) return resumoDoc(Object.assign(d, valores, { alterado_em: agora }));
+    const novo = { id: ++proximo, ...valores, fotos: valores.tipo === 'Foto' ? fotos.map(f => ({ foto: f.foto, mini: f.mini })) : [], autor: atual.nome, criado_em: agora, alterado_em: '' };
+    banco.documentos.push(novo);
+    return resumoDoc(novo);
+  }
   if (nome === 'financas') {
     if (!atual.admin) falha(403, 'Só a administração vê as finanças');
     atualizarCobrancas();
@@ -223,6 +256,7 @@ export async function api(metodo, rota, corpo = {}) {
     if (nome === 'usuarios' && existente === atual) falha(409, 'Para excluir a sua conta, use Minha conta');
     if (nome === 'usuarios') delete senhas[id];
     if (nome === 'pacientes' && contratos.some(c => c.paciente_id === id)) falha(409, 'Este paciente tem contratos. Para manter o histórico financeiro, mude a situação dele para Alta');
+    if (nome === 'pacientes' && banco.documentos.some(d => d.paciente_id === id)) falha(409, 'Este paciente tem documentos guardados. Mude a situação dele para Alta');
     if (nome === 'servicos' && contratos.some(c => c.servico_id === id)) falha(409, 'Este serviço tem contratos. Mude a situação dele para Inativo');
     banco[nome] = lista.filter(l => l.id !== +id);
     if (nome === 'profissionais') banco.pacientes.forEach(x => { if (x.profissional_id === id) x.profissional_id = ''; });

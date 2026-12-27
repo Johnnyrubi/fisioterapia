@@ -127,6 +127,65 @@ caso('Johnny: cadastro, plano, cobrança, pagamento e situação de volta no pac
   assert.equal(await pg.locator('#lista tbody tr').count(), 1);
   assert.match(await linha.innerText(), /Em dia/);
 });
+caso('fotos: guarda sem a localização, abre, e recusa arquivo disfarçado e paciente sem termo', async pg => {
+  await entrar(pg);
+  // Foto de verdade, com um bloco EXIF contendo um segredo no começo.
+  const jpg = await pg.evaluate(async () => {
+    const t = Object.assign(document.createElement('canvas'), { width: 2400, height: 1200 });
+    t.getContext('2d').fillRect(0, 0, 1200, 1200);
+    return [...new Uint8Array(await (await new Promise(ok => t.toBlob(ok, 'image/jpeg'))).arrayBuffer())];
+  });
+  const exif = Buffer.from('Exif\0\0GPS-SECRETO'), tam = exif.length + 2;
+  const buffer = Buffer.concat([Buffer.from(jpg.slice(0, 2)), Buffer.from([0xff, 0xe1, tam >> 8, tam & 255]), exif, Buffer.from(jpg.slice(2))]);
+  await pg.evaluate(() => { window.blobs = []; const o = URL.createObjectURL; URL.createObjectURL = b => { window.blobs.push(b); return o.call(URL, b); }; });
+  await pg.locator('#lista tr', { hasText: 'Marina Couto' }).locator('[data-acao=documentos]').click();
+  await pg.waitForFunction(() => document.querySelector('#conteudo h1').textContent === 'Documentos');
+  assert.equal(await pg.locator('#lista tbody tr').count(), 2);
+  await pg.click('[data-acao=novo]');
+  await pg.waitForSelector('#ficha[open]');
+  assert.equal(await pg.inputValue('#f-paciente_id'), '11');
+  assert.ok(await pg.locator('#f-texto').isHidden());
+  await pg.fill('#f-nome', 'Postura de frente');
+  await pg.setInputFiles('#f-fotos', { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('<svg xmlns="x" onload="alert(1)"/>') });
+  await pg.click('#ficha .primario');
+  assert.match(await pg.innerText('#f-fotos-erro'), /não é uma foto/);
+  await pg.setInputFiles('#f-fotos', [1, 2].map(n => ({ name: `${n}.jpg`, mimeType: 'image/jpeg', buffer })));
+  await pg.selectOption('#f-paciente_id', { label: 'Lívia Moretti' });
+  await pg.click('#ficha .primario');
+  assert.match(await pg.innerText('#f-paciente_id-erro'), /termo/);
+  await pg.selectOption('#f-paciente_id', { label: 'Marina Couto' });
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  await pg.locator('#lista tr', { hasText: 'Postura de frente' }).locator('[data-acao=ver]').click();
+  await pg.waitForFunction(() => { const i = [...document.querySelectorAll('#ver img')]; return i.length === 2 && i.every(x => x.naturalWidth === 1600 && x.naturalHeight === 800); });
+  const textos = await pg.evaluate(() => Promise.all(window.blobs.map(b => b.text())));
+  assert.ok(textos.length >= 3 && textos.every(t => !t.includes('SECRETO')));
+  assert.ok(buffer.includes('SECRETO'));
+  await pg.click('#ver [data-fechar]');
+  await pg.waitForFunction(() => document.querySelector('#ver').innerHTML === ''); // não deixa a foto na página
+});
+caso('documento de texto: guarda, abre com as quebras de linha e edita', async pg => {
+  await entrar(pg);
+  await pg.click('#menu a[href="#documentos"]');
+  await pg.click('[data-acao=novo]');
+  await pg.selectOption('#f-paciente_id', { label: 'Dalva Ribeiro' });
+  await pg.selectOption('#f-tipo', 'Texto');
+  assert.ok(await pg.locator('#f-fotos').isHidden());
+  await pg.fill('#f-nome', 'Anotação');
+  await pg.fill('#f-texto', 'linha 1\n<b>linha 2</b>');
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  const linha = pg.locator('#lista tr', { hasText: 'Anotação' });
+  await linha.locator('[data-acao=ver]').click();
+  assert.equal(await pg.innerText('#ver .corrido'), 'linha 1\n<b>linha 2</b>');
+  await pg.click('#ver [data-fechar]');
+  await linha.locator('[data-acao=editar]').click();
+  await pg.fill('#f-texto', 'corrigido');
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  await linha.locator('[data-acao=ver]').click();
+  assert.match(await pg.innerText('#ver'), /corrigido[\s\S]*Alterado em/);
+});
 caso('cabeçalho cabe em uma linha no computador', async pg => {
   await entrar(pg);
   for (const width of [1101, 1251, 1280, 1440, 1920]) {
@@ -177,7 +236,7 @@ for (const largura of [320, 390, 768, 1280]) for (const larga of [false, true])
     const sobra = () => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(await sobra() <= 0);
     await entrar(pg);
-    for (const h of ['pacientes', 'profissionais', 'servicos', 'contratos', 'financas', 'usuarios']) {
+    for (const h of ['pacientes', 'profissionais', 'servicos', 'contratos', 'documentos', 'financas', 'usuarios']) {
       await pg.click(`#menu a[href="#${h}"]`);
       assert.ok(await sobra() <= 0, h);
     }

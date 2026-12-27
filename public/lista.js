@@ -7,19 +7,19 @@ export const simples = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u
 
 /** Devolve as linhas por nome, ou pela data em "ordem": [{ linha, textos, tudo }]. */
 export function indexar(linhas, campos, dados = {}, ordem = '') {
-  const nomes = {};
+  const nomes = {}, campo = ordem.replace('-', ''), sentido = ordem.startsWith('-') ? -1 : 1; // "-data": mais novo primeiro
   for (const c of campos) if (c.tipo === 'ref') nomes[c.id] = new Map((dados[c.de] ?? []).map(x => [String(x.id), x.nome]));
   return linhas.map(linha => {
     const textos = {}, partes = [];
     for (const c of campos) {
       const v = linha[c.id];
-      if (c.tipo === 'senha' || c.tipo === 'caixa') continue;
-      const t = textos[c.id] = c.tipo === 'ref' ? nomes[c.id].get(String(v)) ?? '' : formatar(c.tipo, v);
+      if (['senha', 'caixa', 'fotos'].includes(c.tipo)) continue;
+      const t = textos[c.id] = c.tipo === 'ref' ? nomes[c.id].get(String(v)) ?? '' : formatar(c.tipo === 'data' ? 'dia' : c.tipo, v);
       if (t) partes.push(t);
       if (v && (c.tipo === 'cpf' || c.tipo === 'telefone')) partes.push(v); // acha com ou sem pontuação
     }
     return { linha, textos, tudo: simples(partes.join('\n')) };
-  }).sort((a, b) => ordem && a.linha[ordem] !== b.linha[ordem] ? (a.linha[ordem] < b.linha[ordem] ? -1 : 1) : colador.compare(a.linha.nome, b.linha.nome));
+  }).sort((a, b) => campo && a.linha[campo] !== b.linha[campo] ? (a.linha[campo] < b.linha[campo] ? -sentido : sentido) : colador.compare(a.linha.nome, b.linha.nome));
 }
 
 export function filtrar(indice, busca = '', opcao = '', campo = 'situacao') {

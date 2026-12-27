@@ -24,6 +24,9 @@ As regras em `public/api.js` são uma simulação: quem abre o navegador consegu
 - [ ] Usar sempre o preço guardado no servidor, nunca um valor de cobrança enviado pelo navegador.
 - [ ] Finanças só para a administração, e registro de quem deu baixa ou desfez cada recebimento.
 - [ ] Gerar as cobranças da renovação automática em uma tarefa diária, sem repetir o mesmo vencimento.
+- [ ] Guardar as fotos em armazenamento privado e cifrado, com endereços assinados e de curta duração.
+- [ ] Refazer cada foto também no servidor: conferir o conteúdo, limitar tamanho e retirar os metadados.
+- [ ] Guardar as versões anteriores dos textos e definir com a clínica por quanto tempo manter os documentos.
 - [ ] Consultas ao banco sempre com parâmetros.
 - [ ] Registrar quem viu, alterou ou excluiu cada paciente.
 - [ ] Cópias de segurança cifradas e com restauração testada.

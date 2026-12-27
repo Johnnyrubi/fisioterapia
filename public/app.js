@@ -5,6 +5,7 @@ import { CLINICA, SESSAO } from './config.js';
 import { criarColuna } from './coluna.js';
 import { indexar, filtrar, contar, simples } from './lista.js';
 import { hoje, formas, PRECO, MESES, doMes, resumir, somarMeses } from './financas.js';
+import { preparar, MAX_FOTOS } from './fotos.js';
 import { criarVigia } from './inatividade.js';
 
 const $ = s => document.querySelector(s);
@@ -12,7 +13,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const PAGINA = 50;
 
 let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [], mes = '', buscaInicial = '';
-const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], financas: [], usuarios: [] };
+const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], financas: [], documentos: [], usuarios: [] };
 
 document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
 document.querySelectorAll('[data-nome]').forEach(e => { e.textContent = CLINICA.nome; });
@@ -116,6 +117,7 @@ function limparLogin() {
 function mostrarLogin(primeiroAcesso = false, mensagem = '') {
   usuario = null;
   indice = [];
+  soltarImagens();
   vigia.parar();
   primeiro = primeiroAcesso;
   for (const k in dados) dados[k] = [];
@@ -319,6 +321,7 @@ function painelFinancas() {
 function desenharSecao() {
   const d = def(), campoFiltro = colunasDe(d).find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
   const financas = secao === 'financas';
+  soltarImagens();
   indice = indexar(financas ? doMes(dados.financas, mes, hoje()) : dados[secao], colunasDe(d), dados, d.ordem);
   const quantos = opcoes && contar(indice, opcoes, campoFiltro.id);
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
@@ -334,12 +337,24 @@ function desenharSecao() {
   desenharLista();
 }
 
+/* Endereços temporários das fotos na memória. São desfeitos ao trocar de tela e ao sair. */
+const imagens = new Map();
+function enderecoDe(blob) {
+  if (!imagens.has(blob)) imagens.set(blob, URL.createObjectURL(blob));
+  return imagens.get(blob);
+}
+function soltarImagens() {
+  for (const u of imagens.values()) URL.revokeObjectURL(u);
+  imagens.clear();
+}
+
 function celula(c, x) {
   const l = x.linha, t = esc(x.textos[c.id]);
   if (c.id === 'admin') return !l.admin && l.aprovado === false ? '<span class="situacao aguardando">Aguardando liberação</span>' : l.admin ? 'Administração' : 'Equipe';
   if (secao === 'financas' && c.id === 'situacao' && l.pago_em) return `<span class="situacao paga">${t}</span> <span class="detalhe">${esc(l.meio)}, ${esc(formatar('dia', l.pago_em))}</span>`;
   if (c.id === 'situacao') return `<span class="situacao ${simples(l.situacao).split(' ')[0].replace(/\W/g, '')}">${t}</span>`;
   if (c.id === 'nome' && secao === 'pacientes') return `${t}${l.termo ? '' : ' <span class="falta">Falta o termo assinado</span>'}${eloContrato(l)}`;
+  if (secao === 'documentos' && c.id === 'nome') return `<button type="button" class="elo doc" data-acao="ver" data-id="${+l.id}">${l.minis.length ? `<img src="${enderecoDe(l.minis[0])}" alt="">` : ''}<span>${t}${l.minis.length > 1 ? ` <small>${l.minis.length} fotos</small>` : ''}</span></button>`;
   if (c.id === 'pagamento') return t && `<span class="situacao ${simples(l.pagamento).split(' ')[0]}">${t}</span>`;
   if (secao === 'contratos' && c.id === 'servico' && MESES[l.forma]) return `${t} <span class="detalhe">${esc(formatar('dias', l.dias))}, renovação ${esc(l.renovacao.toLowerCase())}</span>`;
   if (secao === 'contratos' && c.id === 'valor') return `${t}${{ Mensal: ' por mês', Trimestral: ' por trimestre', Anual: ' por ano' }[l.forma] ?? ''}`;
@@ -361,6 +376,7 @@ function acoes(l) {
   if (secao === 'financas') return l.pago_em ? b('desfazer', 'Desfazer') : b('receber', 'Receber');
   if (secao === 'contratos') return l.cancelado_em ? '' :
     (['Vencido', 'Vence em breve'].includes(l.situacao) ? b('renovar', 'Renovar') : '') + (MESES[l.forma] ? b('dias', 'Dias') : '') + (l.situacao === 'Avulso' && l.pagamento === 'Em dia' ? '' : b('cancelar', 'Cancelar'));
+  if (secao === 'pacientes') return b('documentos', 'Documentos') + b('editar', 'Editar') + b('excluir', 'Excluir');
   if (secao !== 'usuarios') return b('editar', 'Editar') + b('excluir', 'Excluir');
   return (l.aprovado === false ? b('liberar', 'Liberar') : '') + (l.id === usuario.id ? '' : b('excluir', 'Excluir'));
 }
@@ -434,7 +450,8 @@ function campo(c, v = '') {
   if (c.tipo === 'caixa') return `<div class="caixa largo"><label for="${id}"><input type="checkbox" value="1" ${attrs} ${v ? 'checked' : ''}>${c.rotulo}</label></div>`;
   if (c.tipo === 'dias') return `<div class="largo" data-campo="${c.id}"><fieldset class="opcoes dias"><legend>${c.rotulo}</legend>${DIAS.map(d =>
     `<label><input type="checkbox" data-dia="${d}" ${String(v).split(',').includes(d) ? 'checked' : ''}>${d}</label>`).join('')}</fieldset><input type="hidden" ${attrs} value="${esc(v)}">${ajuda}</div>`;
-  if (c.tipo === 'area') corpo = `<textarea ${attrs} maxlength="4000">${esc(v)}</textarea>`;
+  if (c.tipo === 'fotos') corpo = `<input type="file" ${attrs} accept="image/jpeg,image/png,image/webp" multiple>`;
+  else if (c.tipo === 'area') corpo = `<textarea ${attrs} maxlength="${c.max ?? 4000}" ${c.max ? 'rows="10"' : ''}>${esc(v)}</textarea>`;
   else if (c.tipo === 'opcao') corpo = `<select ${attrs}>${c.opcoes.map(o => op(o, o)).join('')}</select>`;
   else if (c.tipo === 'ref') corpo = `<select ${attrs}>${op('', c.obrigatorio ? 'Escolha' : 'Definir depois')}${dados[c.de].filter(x => x.situacao !== 'Inativo').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => op(x.id, x.nome)).join('')}</select>`;
   else if (c.tipo === 'senha') corpo = `<div class="senha"><input type="password" ${attrs} autocomplete="${c.auto ?? 'new-password'}" ${c.medir ? 'data-medir' : ''}><button type="button" class="ver" aria-controls="${id}">Mostrar</button></div>`;
@@ -474,6 +491,7 @@ function formulario(titulo, botao, campos, valores, acao, aoMudar) {
 
 function abrirFicha(linha) {
   if (secao === 'contratos') return abrirContrato();
+  if (secao === 'documentos') return abrirDocumento(linha);
   const d = def(), onde = secao;
   formulario(`${linha ? 'Editar' : 'Cadastrar'} ${d.um}`, linha ? 'Salvar alterações' : `Cadastrar ${d.um}`, d.campos, linha, async v => {
     const salvo = await api(linha ? 'PUT' : 'POST', `/${onde}${linha ? '/' + linha.id : ''}`, v);
@@ -505,7 +523,41 @@ const trocarLinha = (onde, salvo) => {
   dados[onde] = dados[onde].map(l => l.id === salvo.id ? salvo : l);
   if (secao === onde) desenharSecao();
 };
+/* ---------- Documentos ---------- */
+async function abrirDocumento(linha) {
+  let inteiro;
+  try { inteiro = linha ? await api('GET', `/documentos/${linha.id}`) : { data: hoje(), paciente_id: dados.pacientes.find(p => p.nome === busca)?.id ?? '' }; }
+  catch (e) { return e.status === 401 ? sessaoTerminou(e) : avisar(e.message); }
+  const campos = CADASTROS.documentos.campos.filter(c => !linha || !(['tipo', 'fotos'].includes(c.id) || (c.id === 'texto' && linha.tipo === 'Foto'))).map(c => linha ? { ...c, quando: null } : c);
+  formulario(linha ? 'Editar documento' : 'Cadastrar documento', linha ? 'Salvar alterações' : 'Guardar documento', campos, inteiro, async v => {
+    if (!linha && v.tipo === 'Foto') {
+      const arquivos = [...$('#f-fotos').files].slice(0, MAX_FOTOS + 1);
+      v.fotos = [];
+      try { if (arquivos.length <= MAX_FOTOS) for (const a of arquivos) v.fotos.push(await preparar(a)); else v.fotos = arquivos; }
+      catch (e) { throw Object.assign(new Error('Confira os campos destacados'), { erros: { fotos: e.message } }); }
+      if (!usuario) return;
+    }
+    const salvo = await api(linha ? 'PUT' : 'POST', `/documentos${linha ? '/' + linha.id : ''}`, v);
+    dados.documentos = [...dados.documentos.filter(d => d.id !== salvo.id), salvo];
+    if (secao === 'documentos') desenharSecao();
+    avisar(linha ? 'Alterações salvas' : 'Documento guardado');
+  });
+}
+async function verDocumento(linha) {
+  let d;
+  try { d = await api('GET', `/documentos/${linha.id}`); } catch (e) { return e.status === 401 ? sessaoTerminou(e) : avisar(e.message); }
+  if (!usuario) return;
+  const dlg = $('#ver'), quando = iso => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  dlg.innerHTML = `<div class="cabeca"><div><h2 id="ver-titulo">${esc(d.nome)}</h2><p>${esc(dados.pacientes.find(p => String(p.id) === d.paciente_id)?.nome)}, ${esc(formatar('dia', d.data))}, ${esc(d.categoria.toLowerCase())}</p></div><button type="button" data-fechar>Fechar</button></div>
+    <div class="conteudo-doc">${d.texto ? `<p class="corrido">${esc(d.texto)}</p>` : ''}${d.fotos.map((f, i) => `<img src="${enderecoDe(f)}" alt="Foto ${i + 1} de ${d.fotos.length}: ${esc(d.nome)}">`).join('')}
+    <p class="nota">Guardado por ${esc(d.autor)} em ${quando(d.criado_em)}${d.alterado_em ? `. Alterado em ${quando(d.alterado_em)}` : ''}</p></div>`;
+  dlg.showModal();
+}
+$('#ver').addEventListener('close', () => $('#ver').replaceChildren());
+
 const ACOES = {
+  ver: l => verDocumento(l),
+  documentos: l => { buscaInicial = l.nome; location.hash = 'documentos'; },
   contratar: l => abrirContrato(l),
   'ver-contratos': l => { buscaInicial = l.nome; location.hash = 'contratos'; },
   dias: l => formulario('Mudar dias da semana', 'Salvar dias', CADASTROS.contratos.campos.filter(c => c.id === 'dias').map(c => ({ ...c, quando: null, ajuda: esc(l.frequencia) })), l, async v => {
@@ -578,7 +630,7 @@ function confirmarLiberacao(linha) {
 
 /* Ficha com algo digitado não fecha sem perguntar. */
 let fichaInicial = '';
-const retrato = () => { const f = $('#ficha form'); return f ? JSON.stringify([...new FormData(f)]) : ''; };
+const retrato = () => { const f = $('#ficha form'); return f ? JSON.stringify([...new FormData(f)].map(([k, v]) => [k, v instanceof File ? v.name + v.size : v])) : ''; };
 function fecharFicha() {
   if (retrato() === fichaInicial) return $('#ficha').close();
   perguntar('Descartar o que você digitou?', 'As alterações desta ficha ainda não foram salvas.', 'Descartar', async () => {

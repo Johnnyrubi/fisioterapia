@@ -12,7 +12,7 @@ const novoPaciente = { nome: 'Teste', nascimento: '1990-01-01', telefone: '11987
 
 test('sem entrar, ou depois de sair, nada é entregue', async () => {
   const api = await nova();
-  for (const r of ['/pacientes', '/profissionais', '/usuarios', '/contratos', '/financas']) await assert.rejects(api('GET', r), status(401));
+  for (const r of ['/pacientes', '/profissionais', '/usuarios', '/contratos', '/financas', '/documentos', '/documentos/51']) await assert.rejects(api('GET', r), status(401));
   await api('POST', '/entrar', demo); await api('POST', '/sair');
   await assert.rejects(api('GET', '/pacientes'), status(401));
 });
@@ -136,4 +136,27 @@ test('paciente e serviço com contrato não são apagados', async () => {
   await api('POST', '/entrar', demo);
   await assert.rejects(api('DELETE', '/pacientes/11'), status(409));
   await assert.rejects(api('DELETE', '/servicos/34'), status(409));
+});
+
+const blob = (tipo = 'image/jpeg', n = 10) => new Blob([new Uint8Array(n)], { type: tipo });
+const doc = { paciente_id: '11', nome: 'Postura', categoria: 'Avaliação', data: hoje() };
+test('documento de texto: guarda autor, corrige o texto e não muda de tipo', async () => {
+  const api = await nova();
+  await api('POST', '/entrar', demo);
+  await assert.rejects(api('POST', '/documentos', { ...doc, tipo: 'Texto' }), e => !!e.erros.texto);
+  const d = await api('POST', '/documentos', { ...doc, tipo: 'Texto', texto: 'a\nb', autor: 'Outra pessoa' });
+  assert.equal(d.autor, 'Conta de demonstração');
+  assert.ok(!('texto' in d));
+  await api('PUT', `/documentos/${d.id}`, { ...doc, tipo: 'Foto', texto: 'c' });
+  const v = await api('GET', `/documentos/${d.id}`);
+  assert.deepEqual([v.tipo, v.texto, !!v.alterado_em], ['Texto', 'c', true]);
+});
+test('fotos: exige termo assinado, de 1 a 6, só JPEG e com limite de tamanho', async () => {
+  const api = await nova();
+  await api('POST', '/entrar', demo);
+  const f = { foto: blob(), mini: blob() }, foto = { ...doc, tipo: 'Foto' };
+  await assert.rejects(api('POST', '/documentos', { ...foto, paciente_id: '16', fotos: [f] }), e => /termo/.test(e.erros.paciente_id));
+  for (const fotos of [undefined, [], 'x', Array(7).fill(f), [{ foto: blob('image/svg+xml'), mini: blob() }], [{ foto: blob('image/jpeg', 5e6), mini: blob() }], [null]])
+    await assert.rejects(api('POST', '/documentos', { ...foto, fotos }), e => !!e.erros.fotos);
+  assert.equal((await api('POST', '/documentos', { ...foto, fotos: [f, f] })).minis.length, 2);
 });

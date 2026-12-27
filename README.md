@@ -1,6 +1,6 @@
 # Leve Fisioterapia
 
-Sistema de cadastros para clínica: pacientes, fisioterapeutas, serviços, contratos, finanças e acessos da equipe.
+Sistema de cadastros para clínica: pacientes, fisioterapeutas, serviços, contratos, documentos, finanças e acessos da equipe.
 
 **Esta versão é uma demonstração, sem servidor.** Os dados são fictícios e somem ao recarregar. Não cadastre pacientes reais nela.
 

@@ -55,11 +55,19 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 - "Recebido no mês" conta pela data em que o dinheiro entrou, não pelo vencimento. (adotado)
 - Valores são guardados em centavos, como número inteiro.
 
+## Documentos
+
+- Cada documento pertence a um paciente e é de fotos ou de texto. (decidido)
+- Fotos só podem ser guardadas se o paciente tiver o termo de consentimento assinado. (adotado)
+- Cada documento de foto aceita até 6 fotos. Elas são refeitas em JPEG, sem localização nem dados do aparelho. (adotado)
+- Fica registrado quem guardou e quando. O texto pode ser corrigido, e a data da última alteração aparece. As fotos não são trocadas. (adotado)
+- Paciente com documentos não pode ser apagado. (adotado)
+
 ## Permissões
 
 | | Equipe | Administração |
 |---|---|---|
-| Pacientes, fisioterapeutas, serviços, contratos | Sim | Sim |
+| Pacientes, fisioterapeutas, serviços, contratos, documentos | Sim | Sim |
 | Finanças e Acessos | Não | Sim |
 
 - Conta criada pela própria pessoa só entra depois de liberada pela administração. (adotado)
@@ -77,4 +85,5 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 - `public/cadastros.js`: campos e validação.
 - `public/financas.js`: renovação, vencimentos e totais.
 - `public/api.js`: simulação do servidor, com permissões e regras de gravação.
-- `testes/`: cada regra acima tem um teste, menos as que são só de tela.
+- `public/fotos.js`: preparo das fotos.
+- `testes/`: conferem as regras principais.
