@@ -25,12 +25,12 @@ const camposDe = nome => CADASTROS[nome].campos.filter(c => c.tipo !== 'fotos');
 const DATA = c => `coalesce(to_char(${c}, 'YYYY-MM-DD'), '') as ${c}`;
 const HORA = c => `coalesce(to_char(${c} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') as ${c}`;
 const USUARIO = `id, auth_id, clinica_id, nome, email, telefone, ${DATA('nascimento')}, funcao, crefito, plano, admin, aprovado, ${HORA('criado_em')}`;
-const CONTRATO = `id, paciente_id::text, servico_id::text, servico, frequencia, renovacao, forma, valor::text, dias, ${DATA('inicio')}, ${DATA('base')}, periodos, ${DATA('cancelado_em')}`;
-const COBRANCA = `id, contrato_id, valor::text, ${DATA('vencimento')}, ${DATA('pago_em')}, meio`;
-const DOCUMENTO = `id, paciente_id::text, tipo, categoria, nome, ${DATA('data')}, autor, ${HORA('criado_em')}, ${HORA('alterado_em')}`;
 const SESSAO = `id, ${DATA('dia')}, inicio, fim, nome, observacoes, coalesce(servico_id::text, '') as servico_id, coalesce(profissional_id::text, '') as profissional_id,
   coalesce((select string_agg(p.paciente_id::text, ',' order by p.paciente_id) from sessao_pacientes p where p.clinica_id = sessoes.clinica_id and p.sessao_id = sessoes.id), '') as pacientes`;
 const mostrarSessao = s => ({ ...linha(s), inicio: horario(s.inicio), fim: horario(s.fim) });
+const CONTRATO = `id, paciente_id::text, servico_id::text, servico, frequencia, renovacao, forma, valor::text, dias, ${DATA('inicio')}, ${DATA('base')}, periodos, ${DATA('cancelado_em')}`;
+const COBRANCA = `id, contrato_id, valor::text, ${DATA('vencimento')}, ${DATA('pago_em')}, meio`;
+const DOCUMENTO = `id, paciente_id::text, tipo, categoria, nome, ${DATA('data')}, autor, ${HORA('criado_em')}, ${HORA('alterado_em')}`;
 const mostrarUsuario = ({ auth_id, clinica_id, ...u }) => linha(u);
 
 /** O dia em Brasília: o servidor roda em UTC e viraria o dia às 21h. */

@@ -30,10 +30,11 @@ Precisa do Node 22 ou mais novo.
 - Nome da clínica e tempo da sessão: `public/config.js`.
 - Endereço do Supabase e chave pública: `public/conexao.js`.
 - Campos dos cadastros: `public/cadastros.js`. Uma mudança aqui pede também uma coluna nova no banco e publicar a função de novo.
+- Agenda: contas em `public/agenda.js`, tela em `public/agenda-tela.js`. Uma mudança no primeiro pede também publicar a função de novo.
 - Regras de negócio: [REGRAS.md](REGRAS.md). Segurança: [SEGURANCA.md](SEGURANCA.md).
 
 ## Publicar
 
 **Site:** o Vercel publica sozinho a cada envio para a `main`. As configurações estão em `vercel.json` e não há variáveis para preencher.
 
-**Função:** não é publicada pelo Vercel. Depois de mudar `servidor/`, `public/cadastros.js`, `public/financas.js`, `public/agenda.js` ou `public/planos.js`, publique a função `api` no Supabase com `servidor/supabase.js` como entrada e a verificação de JWT desligada, porque a própria função confere a sessão.
+**Função:** não é publicada pelo Vercel. Depois de mudar `servidor/`, `public/cadastros.js`, `public/financas.js` ou `public/planos.js`, publique a função `api` no Supabase com `servidor/supabase.js` como entrada e a verificação de JWT desligada, porque a própria função confere a sessão.
