@@ -3,7 +3,7 @@ import { PLANOS } from './planos.js';
 import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, DIAS, CAMPOS_RECEBER, emailValido, telefoneValido, mascaraTelefone, medirSenha } from './cadastros.js';
 import { CLINICA, SESSAO } from './config.js';
 import { criarColuna } from './coluna.js';
-import { indexar, filtrar, contar, simples } from './lista.js';
+import { agrupar, contar, filtrar, filtrarColunas, indexar, ordenar, simples, valoresDe } from './lista.js';
 import { hoje, formas, PRECO, MESES, doMes, resumir, somarMeses } from './financas.js';
 import { preparar, MAX_FOTOS } from './fotos.js';
 import { criarAgenda } from './agenda-tela.js';
@@ -14,7 +14,10 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const PAGINA = 50;
 
-let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [], mes = '', buscaInicial = '';
+let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice = [], mes = '', buscaInicial = '', pagina = null;
+// Como cada lista está arrumada. Vale até sair do sistema.
+let arrumacoes = {};
+const arrumacao = () => arrumacoes[secao] ??= { aberta: false, grupo: '', ordem: '', sentido: 1, filtros: {} };
 const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], financas: [], documentos: [], usuarios: [] };
 
 document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
@@ -124,7 +127,9 @@ function limparLogin() {
 }
 
 function mostrarLogin(cadastro = false, mensagem = '') {
-  usuario = null;
+  usuario = pagina = null;
+  arrumacoes = {};
+  busca = filtro = '';
   agenda.limpar();
   indice = [];
   soltarImagens();
@@ -281,11 +286,12 @@ async function abrirSistema(u) {
 
 async function navegar() {
   if (!usuario) return;
-  const h = location.hash.slice(1);
+  const [h, qual] = location.hash.slice(1).split('/'), antes = secao;
   secao = h === 'agenda' || Object.hasOwn(CADASTROS, h) || (Object.hasOwn(RESTRITAS, h) && usuario.admin) ? h : 'pacientes';
-  busca = buscaInicial;
-  buscaInicial = filtro = '';
-  limite = PAGINA;
+  // Quem volta da página de um cadastro encontra a lista como deixou.
+  if (antes !== secao || buscaInicial) { busca = buscaInicial; filtro = ''; limite = PAGINA; if (arrumacoes[secao]) arrumacoes[secao].filtros = {}; }
+  buscaInicial = '';
+  pagina = null;
   document.querySelectorAll('#menu a').forEach(a =>
     a.hash === '#' + secao ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const pedida = secao;
@@ -296,15 +302,30 @@ async function navegar() {
     if (pedida !== secao || !usuario) return;
     precisa.forEach((k, i) => { dados[k] = listas[i]; });
     if (secao === 'agenda') { soltarImagens(); return await agenda.abrir($('#conteudo')); }
+    if (qual && PAGINAS.includes(secao)) return abrirPagina(dados[secao].find(l => String(l.id) === qual));
     desenharSecao();
   } catch (e) {
     if (e.status === 401) return sessaoTerminou(e);
     $('#conteudo').innerHTML = `<div class="vazio"><p>${esc(e.message)}</p><button class="primario" data-acao="recarregar">Tentar de novo</button></div>`;
   }
 }
-addEventListener('hashchange', navegar);
+addEventListener('hashchange', () => {
+  // Página com algo digitado não some sem perguntar.
+  if (usuario && pagina && location.hash !== pagina.hash && retrato(pagina.form) !== pagina.inicial) {
+    const para = location.hash, buscar = buscaInicial;
+    history.replaceState(null, '', pagina.hash);
+    buscaInicial = '';
+    return perguntar('Sair sem salvar?', 'As alterações desta página ainda não foram salvas.', 'Sair sem salvar', async () => {
+      pagina = null;
+      $('#confirma').close();
+      buscaInicial = buscar;
+      location.hash = para;
+    }, 'Continuar editando');
+  }
+  if (!pagina || location.hash !== pagina.hash) navegar();
+});
 
-const ACESSOS = { titulo: 'Acessos', um: 'acesso', colunas: ['nome', 'email', 'telefone', 'admin'], campos: [
+const ACESSOS = { titulo: 'Acessos', um: 'acesso', extras: [{ id: 'permissao', rotulo: 'Permissão', tipo: 'opcao', opcoes: ['Administração', 'Equipe', 'Aguardando liberação'] }], colunas: ['nome', 'email', 'telefone', 'admin'], campos: [
   { id: 'nome', rotulo: 'Nome', tipo: 'texto', largo: true, obrigatorio: true },
   { id: 'email', rotulo: 'E-mail', tipo: 'email', largo: true, obrigatorio: true },
   { id: 'telefone', rotulo: 'Telefone', tipo: 'telefone', largo: true, obrigatorio: true },
@@ -321,6 +342,7 @@ const FINANCAS = { titulo: 'Finanças', ordem: 'vencimento', colunas: ['nome', '
 const RESTRITAS = { usuarios: ACESSOS, financas: FINANCAS }; // só para a administração
 const def = () => CADASTROS[secao] ?? RESTRITAS[secao];
 const colunasDe = d => [...(d.extras ?? []), ...d.campos];
+const PAGINAS = ['pacientes', 'profissionais', 'servicos']; // o nome abre uma página de edição
 const real = centavos => formatar('dinheiro', String(centavos));
 
 /** Mês, setas e totais no alto de Finanças. */
@@ -331,19 +353,50 @@ function painelFinancas() {
     <dl class="totais"><div><dt>Recebido no mês</dt><dd>${real(r.recebido)}</dd></div><div><dt>A receber no mês</dt><dd>${real(r.aReceber)}</dd></div><div class="${r.atrasado ? 'ruim' : ''}"><dt>Atrasado, de todos os meses</dt><dd>${real(r.atrasado)}</dd></div></dl>`;
 }
 
+/** No paciente entram dados da matrícula dele, para ver, ordenar e agrupar. */
+const comMatricula = l => { const c = matriculaDe(l); return { ...l, matricula: c?.servico ?? '', pagamento: c?.pagamento ?? '', valor: c?.valor ?? '' }; };
+/** Dados calculados que as listas usam para filtrar, agrupar e ordenar. */
+const COMPLETAR = {
+  pacientes: comMatricula,
+  // Planos têm vários preços: para comparar, vale quanto custa por mês.
+  servicos: l => l.modalidade !== 'Plano' ? l : { ...l, valor: String(Math.round(l.valor_mensal || l.valor_trimestral / 3 || l.valor_anual / 12)) },
+  usuarios: l => ({ ...l, permissao: l.admin ? 'Administração' : l.aprovado === false ? 'Aguardando liberação' : 'Equipe' }),
+};
+const NUMERICOS = ['dinheiro', 'data', 'dia'];
+/** A aba pequena acima da lista: ao clicar, abre filtros, grupos e ordem. */
+function ferramentas(d, campoFiltro, chips) {
+  const a = arrumacao(), cols = colunasDe(d).filter(c => !['senha', 'caixa', 'fotos', 'area'].includes(c.tipo));
+  const agrupaveis = cols.filter(c => c.grupo || c.tipo === 'opcao' || c.tipo === 'ref').filter(c => !c.quando);
+  const op = (v, t, atual) => `<option value="${esc(v)}" ${v === atual ? 'selected' : ''}>${esc(t)}</option>`;
+  const tipoOrdem = cols.find(c => c.id === (a.ordem || 'nome'))?.tipo;
+  const sentidos = tipoOrdem === 'dinheiro' ? ['Menor valor primeiro', 'Maior valor primeiro'] : NUMERICOS.includes(tipoOrdem) ? ['Mais antiga primeiro', 'Mais recente primeiro'] : ['A a Z', 'Z a A'];
+  const usados = (filtro ? 1 : 0) + (a.grupo ? 1 : 0) + (a.ordem ? 1 : 0) + Object.values(a.filtros).filter(Boolean).length;
+  return `<div class="aba-linha"><button type="button" class="aba-filtros" data-acao="ferramentas" aria-expanded="${a.aberta}" aria-controls="ferramentas">Filtrar e organizar${usados ? ` <b>${usados}</b>` : ''}</button></div>
+    <div id="ferramentas" class="ferramentas" ${a.aberta ? '' : 'hidden'}>${chips}
+      <div class="ferramentas-campos">
+        ${agrupaveis.filter(c => c !== campoFiltro).map(c => { const vs = valoresDe(indice, c.id); return vs.length ? `<label>${c.rotulo}<select data-coluna="${c.id}">${op('', 'Tudo', a.filtros[c.id] ?? '')}${vs.map(v => op(v, v, a.filtros[c.id])).join('')}</select></label>` : ''; }).join('')}
+        <label>Agrupar por<select id="agrupar">${op('', 'Não agrupar', a.grupo)}${agrupaveis.map(c => op(c.id, c.rotulo, a.grupo)).join('')}</select></label>
+        <label>Ordenar por<select id="ordenar">${op('', 'Padrão', a.ordem)}${cols.filter(c => !c.quando || c.id === 'valor').map(c => op(c.id, c.rotulo, a.ordem)).join('')}</select></label>
+        <label>Ordem<select id="sentido">${op('1', sentidos[0], String(a.sentido))}${op('-1', sentidos[1], String(a.sentido))}</select></label>
+      </div>
+      <button type="button" class="elo" data-acao="limpar-filtros">Limpar tudo</button></div>`;
+}
+
 function desenharSecao() {
+  if (pagina) return desenharAoLado();
   const d = def(), campoFiltro = colunasDe(d).find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
   const financas = secao === 'financas';
   soltarImagens();
-  indice = indexar(financas ? doMes(dados.financas, mes, hoje()) : dados[secao], colunasDe(d), dados, d.ordem);
+  indice = indexar(financas ? doMes(dados.financas, mes, hoje()) : COMPLETAR[secao] ? dados[secao].map(COMPLETAR[secao]) : dados[secao], colunasDe(d), dados, d.ordem);
   const quantos = opcoes && contar(indice, opcoes, campoFiltro.id);
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
   $('#conteudo').innerHTML = `
     <div class="topo"><h1>${d.titulo}</h1>${financas ? '' : `<button class="primario" data-acao="novo">Cadastrar ${d.um}</button>`}</div>
     ${financas ? painelFinancas() : ''}${secao === 'usuarios' && usuario.codigo_equipe ? `<p class="convite">Código da clínica: <b>${esc(usuario.codigo_equipe)}</b> <span>Passe só para quem trabalha aqui. Quem usa o código ainda espera você liberar.</span></p>` : ''}
     <div class="filtros" ${indice.length ? '' : 'hidden'}>
-      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
-      ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas || d.feminino ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
+      <div class="busca-linha">
+      <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado"></div>
+      ${ferramentas(d, campoFiltro, opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas || d.feminino ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : '')}
     </div>
     <p class="contagem" role="status"></p><div id="lista"></div>`;
   $('#busca').value = busca;
@@ -367,21 +420,23 @@ function celula(c, x) {
   if (c.id === 'admin') return !l.admin && l.aprovado === false ? '<span class="situacao aguardando">Aguardando liberação</span>' : l.admin ? 'Administração' : 'Equipe';
   if (secao === 'financas' && c.id === 'situacao' && l.pago_em) return `<span class="situacao paga">${t}</span> <span class="detalhe">${esc(l.meio)}, ${esc(formatar('dia', l.pago_em))}</span>`;
   if (c.id === 'situacao') return `<span class="situacao ${simples(l.situacao).split(' ')[0].replace(/\W/g, '')}">${t}</span>`;
-  if (c.id === 'nome' && secao === 'pacientes') return `${t}${l.termo ? '' : ' <span class="falta">Falta o termo assinado</span>'}${eloContrato(l)}`;
+  if (c.id === 'nome' && PAGINAS.includes(secao)) return `<a class="nome" href="#${secao}/${+l.id}">${t}</a>${secao !== 'pacientes' || l.termo ? '' : ' <span class="falta">Falta o termo assinado</span>'}${secao === 'servicos' && l.modalidade === 'Plano' ? `<span class="detalhe">${esc(l.frequencia)}, renovação ${esc(l.renovacao.toLowerCase())}</span>` : ''}`;
+  if (c.id === 'matricula') return eloContrato(l);
   if (secao === 'documentos' && c.id === 'nome') return `<button type="button" class="elo doc" data-acao="ver" data-id="${+l.id}">${l.minis.length ? `<img src="${enderecoDe(l.minis[0])}" alt="">` : ''}<span>${t}${l.minis.length > 1 ? ` <small>${l.minis.length} fotos</small>` : ''}</span></button>`;
   if (c.id === 'pagamento') return t && `<span class="situacao ${simples(l.pagamento).split(' ')[0]}">${t}</span>`;
   if (secao === 'contratos' && c.id === 'servico' && MESES[l.forma]) return `${t} <span class="detalhe">${esc(formatar('dias', l.dias))}, renovação ${esc(l.renovacao.toLowerCase())}</span>`;
   if (secao === 'contratos' && c.id === 'valor') return `${t}${{ Mensal: ' por mês', Trimestral: ' por trimestre', Anual: ' por ano' }[l.forma] ?? ''}`;
-  if (secao === 'servicos' && c.id === 'nome' && l.modalidade === 'Plano')
-    return `${t} <span class="detalhe">${esc(l.frequencia)}, renovação ${esc(l.renovacao.toLowerCase())}</span>`;
   if (secao === 'servicos' && c.id === 'valor') return `<span class="precos">${precos(l).map(p =>
     `<span><b>${esc(p.valor)}</b> ${p.periodo}${p.porMes ? ` <small>equivale a ${esc(p.porMes)} por mês</small>` : ''}</span>`).join('')}</span>`;
   return c.tipo === 'dia' && t ? `<span class="inteiro">${t}</span>` : t;
 }
 /** No paciente: o contrato dele e se está pago. Sem contrato, atalho para criar um. */
-function eloContrato(l) {
+function matriculaDe(l) {
   const dele = dados.contratos.filter(c => c.paciente_id === String(l.id) && !c.cancelado_em);
-  const c = dele.find(x => x.pagamento === 'Atrasado') ?? dele.find(x => MESES[x.forma]) ?? dele.at(-1);
+  return dele.find(x => x.pagamento === 'Atrasado') ?? dele.find(x => MESES[x.forma]) ?? dele.at(-1);
+}
+function eloContrato(l) {
+  const c = matriculaDe(l);
   return c ? `<button type="button" class="elo ${c.pagamento === 'Atrasado' ? 'ruim' : ''}" data-acao="ver-contratos" data-id="${+l.id}">${esc(c.servico)}: ${esc(c.pagamento.toLowerCase())}</button>`
     : `<button type="button" class="elo" data-acao="contratar" data-id="${+l.id}">Criar matrícula</button>`;
 }
@@ -390,7 +445,7 @@ function acoes(l) {
   if (secao === 'financas') return l.pago_em ? b('desfazer', 'Desfazer') : b('receber', 'Receber');
   if (secao === 'contratos') return l.cancelado_em ? '' :
     (['Vencida', 'Vence em breve'].includes(l.situacao) ? b('renovar', 'Renovar') : '') + (MESES[l.forma] ? b('dias', 'Dias') : '') + (l.situacao === 'Avulsa' && l.pagamento === 'Em dia' ? '' : b('cancelar', 'Cancelar'));
-  if (secao === 'pacientes') return b('documentos', 'Documentos') + b('editar', 'Editar') + b('excluir', 'Excluir');
+  if (PAGINAS.includes(secao)) return (secao === 'pacientes' ? b('documentos', 'Documentos') : '') + b('excluir', 'Excluir');
   if (secao !== 'usuarios') return b('editar', 'Editar') + b('excluir', 'Excluir');
   return (l.aprovado === false ? b('liberar', 'Liberar') : '') + (l.id === usuario.id ? '' : b('excluir', 'Excluir'));
 }
@@ -403,13 +458,22 @@ function desenharLista() {
     $('#lista').innerHTML = secao === 'financas' ? '<div class="vazio"><p>Nenhuma cobrança neste mês. As cobranças são criadas a partir das matrículas.</p></div>' : `<div class="vazio"><p>${d.feminino ? `Nenhuma ${d.um} cadastrada ainda. Cadastre a primeira` : `Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro`} para começar.</p></div>`;
     return;
   }
-  const achados = filtrar(indice, busca, filtro, d.filtro);
+  const a = arrumacao(), todas = colunasDe(d), porGrupo = todas.find(c => c.id === a.grupo);
+  const achados = ordenar(filtrarColunas(filtrar(indice, busca, filtro, d.filtro), a.filtros), todas.find(c => c.id === (a.ordem || (a.sentido < 0 ? 'nome' : ''))), a.sentido);
   $('.contagem').textContent = achados.length > limite
     ? `Mostrando ${limite} de ${achados.length} cadastros`
     : `${achados.length} ${achados.length === 1 ? 'cadastro' : 'cadastros'}`.replace(/cadastro/, secao === 'financas' ? 'cobrança' : 'cadastro');
-  $('#lista').innerHTML = achados.length ? `<table><thead><tr>${cols.map(c => `<th scope="col">${rotulo(c)}</th>`).join('')}<td></td></tr></thead><tbody>${
-    achados.slice(0, limite).map(x => `<tr>${cols.map(c => `<td data-l="${rotulo(c)}">${celula(c, x)}</td>`).join('')}<td class="acoes">${acoes(x.linha)}</td></tr>`).join('')
-  }</tbody></table>${achados.length > limite ? '<p class="mais"><button type="button" class="contorno" data-acao="mais">Mostrar mais</button></p>' : ''}`
+  const tr = x => `<tr>${cols.map(c => `<td data-l="${rotulo(c)}">${celula(c, x)}</td>`).join('')}<td class="acoes">${acoes(x.linha)}</td></tr>`;
+  const cabeca = c => { const s = a.ordem === c.id ? a.sentido : 0; return `<th scope="col" ${s ? `aria-sort="${s > 0 ? 'ascending' : 'descending'}"` : ''}>${c.id === 'admin' ? rotulo(c) : `<button type="button" data-ordem="${c.id}">${rotulo(c)}<span aria-hidden="true">${s > 0 ? ' ▲' : s < 0 ? ' ▼' : ''}</span></button>`}</th>`; };
+  let sobra = limite;
+  const corpo = !porGrupo ? achados.slice(0, limite).map(tr).join('') : agrupar(achados, porGrupo).map(g => {
+    if (sobra <= 0) return '';
+    const parte = g.itens.slice(0, sobra);
+    sobra -= parte.length;
+    const soma = secao === 'financas' ? `, ${esc(real(g.itens.reduce((t, x) => t + Number(x.linha.valor), 0)))}` : '';
+    return `<tr class="grupo"><th scope="rowgroup" colspan="${cols.length + 1}">${esc(g.nome)} <span>${g.itens.length}${soma}</span></th></tr>${parte.map(tr).join('')}`;
+  }).join('');
+  $('#lista').innerHTML = achados.length ? `<div class="tabela"><table><thead><tr>${cols.map(cabeca).join('')}<td></td></tr></thead><tbody>${corpo}</tbody></table></div>${achados.length > limite ? '<p class="mais"><button type="button" class="contorno" data-acao="mais">Mostrar mais</button></p>' : ''}`
     : '<div class="vazio"><p>Nada encontrado com essa busca. Tente outro nome ou limpe os filtros.</p></div>';
 }
 
@@ -421,7 +485,31 @@ $('#conteudo').addEventListener('input', ev => {
   cancelAnimationFrame(quadroBusca); // teclas muito rápidas viram um desenho só
   quadroBusca = requestAnimationFrame(() => { if (usuario && $('#lista')) desenharLista(); });
 });
+$('#conteudo').addEventListener('change', ev => {
+  const a = usuario && secao !== 'agenda' && !pagina && arrumacao(), v = ev.target.value;
+  if (!a) return;
+  if (ev.target.dataset.coluna) a.filtros[ev.target.dataset.coluna] = v;
+  else if (ev.target.id === 'agrupar') a.grupo = v;
+  else if (ev.target.id === 'ordenar') { a.ordem = v; a.sentido = 1; }
+  else if (ev.target.id === 'sentido') a.sentido = +v;
+  else return;
+  limite = PAGINA;
+  redesenhar(ev.target);
+});
+/** Desenha de novo sem perder o lugar de quem usa o teclado. */
+function redesenhar(alvo) {
+  const onde = alvo?.id ? `#${alvo.id}` : alvo?.dataset?.coluna ? `[data-coluna="${alvo.dataset.coluna}"]` : alvo?.dataset?.ordem ? `[data-ordem="${alvo.dataset.ordem}"]` : alvo?.dataset?.filtro !== undefined ? `[data-filtro="${alvo.dataset.filtro}"]` : '';
+  desenharSecao();
+  if (onde) $(onde)?.focus({ preventScroll: true });
+}
 $('#conteudo').addEventListener('click', ev => {
+  const coluna = ev.target.closest('[data-ordem]');
+  if (coluna) {
+    const a = arrumacao(), id = coluna.dataset.ordem;
+    a.sentido = a.ordem === id ? -a.sentido : 1;
+    a.ordem = id;
+    return redesenhar(coluna);
+  }
   const seta = ev.target.closest('[data-mes]');
   if (seta) {
     mes = somarMeses(`${mes}-01`, +seta.dataset.mes).slice(0, 7);
@@ -434,13 +522,19 @@ $('#conteudo').addEventListener('click', ev => {
   if (chip) {
     filtro = chip.dataset.filtro;
     limite = PAGINA;
-    document.querySelectorAll('[data-filtro]').forEach(e => e.setAttribute('aria-pressed', e === chip));
-    return desenharLista();
+    return redesenhar(chip);
   }
   const b = ev.target.closest('[data-acao]');
   if (!b) return;
   const linha = dados[secao]?.find(l => l.id === +b.dataset.id);
   if (b.dataset.acao === 'recarregar') navegar();
+  if (b.dataset.acao === 'ferramentas') {
+    const a = arrumacao();
+    a.aberta = !a.aberta;
+    $('#ferramentas').hidden = !a.aberta;
+    b.setAttribute('aria-expanded', a.aberta);
+  }
+  if (b.dataset.acao === 'limpar-filtros') { arrumacoes[secao] = { ...arrumacao(), grupo: '', ordem: '', sentido: 1, filtros: {} }; filtro = busca = ''; desenharSecao(); }
   if (b.dataset.acao === 'novo') abrirFicha();
   if (b.dataset.acao === 'editar') abrirFicha(linha);
   if (b.dataset.acao === 'excluir') confirmarExclusao(linha);
@@ -450,7 +544,7 @@ $('#conteudo').addEventListener('click', ev => {
     const antes = limite;
     limite += PAGINA;
     desenharLista();
-    document.querySelectorAll('#lista tbody tr')[antes]?.querySelector('button')?.focus({ preventScroll: true });
+    document.querySelectorAll('#lista tbody tr:not(.grupo)')[antes]?.querySelector('button')?.focus({ preventScroll: true });
   }
 });
 
@@ -488,8 +582,13 @@ function formulario(titulo, botao, campos, valores, acao, aoMudar) {
     <div class="rodape"><button type="button" data-fechar>Cancelar</button><button class="primario">${botao}</button></div></form>`;
   aoEnviar(dlg.querySelector('form'), async d => { await acao(d); if (dlg.open) dlg.close(); });
   dlg.showModal();
-  // Mostra só os campos da modalidade escolhida. Campo escondido fica desligado e não é enviado.
-  const form = dlg.querySelector('form'), dependentes = campos.filter(c => c.quando);
+  darVida(dlg.querySelector('form'), campos, aoMudar);
+  fichaInicial = retrato();
+  dlg.querySelector('input, select').focus();
+}
+/** Mostra só os campos da modalidade escolhida. Campo escondido fica desligado e não é enviado. */
+function darVida(form, campos, aoMudar) {
+  const dependentes = campos.filter(c => c.quando);
   const ajustar = () => {
     const agora = Object.fromEntries(new FormData(form));
     for (const c of dependentes) form.elements[c.id].disabled = form.querySelector(`[data-campo="${c.id}"]`).hidden = !seAplica(c, agora);
@@ -509,8 +608,40 @@ function formulario(titulo, botao, campos, valores, acao, aoMudar) {
     aoMudar?.(form, ev.target);
     ajustar();
   });
-  fichaInicial = retrato();
-  dlg.querySelector('input, select').focus();
+}
+
+/* ---------- Página de um cadastro ---------- */
+function abrirPagina(linha) {
+  const d = def(), onde = secao;
+  if (!linha) { $('#conteudo').innerHTML = `<div class="vazio"><p>Este cadastro não existe mais.</p><a class="nome" href="#${onde}">Voltar para ${d.titulo}</a></div>`; return; }
+  soltarImagens();
+  $('#conteudo').innerHTML = `<p><a class="voltar" href="#${onde}">‹ ${d.titulo}</a></p>
+    <div class="topo"><h1>${esc(linha.nome)}</h1></div>
+    <div class="pagina"><form id="pagina" novalidate><p class="alerta" role="alert" hidden></p><div class="campos">${d.campos.map(c => campo(c, linha[c.id])).join('')}</div>
+      <div class="pagina-rodape"><button class="primario">Salvar alterações</button><button type="button" data-acao="excluir" data-id="${+linha.id}">Excluir ${d.um}</button></div></form>
+      <aside id="ao-lado"></aside></div>`;
+  const form = $('#pagina');
+  pagina = { form, id: linha.id, hash: location.hash };
+  darVida(form, d.campos);
+  pagina.inicial = retrato(form);
+  aoEnviar(form, async v => {
+    const salvo = await api('PUT', `/${onde}/${linha.id}`, v);
+    dados[onde] = dados[onde].map(l => l.id === salvo.id ? salvo : l);
+    if (pagina?.form !== form) return;
+    navegar(); // mostra o que ficou guardado
+    avisar('Alterações salvas');
+  });
+  desenharAoLado();
+  scrollTo(0, 0);
+}
+/** Ao lado do formulário: as matrículas do paciente. Não mexe no que está sendo digitado. */
+function desenharAoLado() {
+  const l = pagina && dados[secao].find(x => x.id === pagina.id);
+  if (!l || secao !== 'pacientes') return $('#ao-lado')?.remove();
+  const dele = dados.contratos.filter(c => c.paciente_id === String(l.id));
+  $('#ao-lado').innerHTML = `<h2>Matrículas</h2>${dele.map(c => `<div class="resumo"><b>${esc(c.servico)}</b><span>${esc(real(c.valor))}, desde ${esc(formatar('dia', c.inicio))}</span><span class="situacao ${simples(c.cancelado_em ? c.situacao : c.pagamento).split(' ')[0]}">${esc(c.cancelado_em ? c.situacao : c.pagamento)}</span></div>`).join('') || '<p class="apoio">Nenhuma matrícula ainda.</p>'}
+    <button type="button" class="contorno" data-acao="contratar" data-id="${+l.id}">Criar matrícula</button>${dele.length ? `<button type="button" class="contorno" data-acao="ver-contratos" data-id="${+l.id}">Ver matrículas</button>` : ''}
+    <button type="button" class="contorno" data-acao="documentos" data-id="${+l.id}">Ver documentos</button>`;
 }
 
 function abrirFicha(linha) {
@@ -650,7 +781,7 @@ function confirmarExclusao(linha) {
   perguntar(`Excluir ${d.um}?`, `O cadastro de <b>${esc(linha.nome)}</b> será apagado e não dá para recuperar.${extra}`, 'Excluir', async () => {
     await api('DELETE', `/${onde}/${linha.id}`);
     dados[onde] = dados[onde].filter(l => l.id !== linha.id);
-    if (secao === onde) desenharSecao();
+    if (pagina) { pagina = null; location.hash = onde; } else if (secao === onde) desenharSecao();
     $('#confirma').close();
     avisar('Cadastro excluído');
   });
@@ -668,7 +799,7 @@ function confirmarLiberacao(linha) {
 
 /* Ficha com algo digitado não fecha sem perguntar. */
 let fichaInicial = '';
-const retrato = () => { const f = $('#ficha form'); return f ? JSON.stringify([...new FormData(f)].map(([k, v]) => [k, v instanceof File ? v.name + v.size : v])) : ''; };
+const retrato = (f = $('#ficha form')) => { return f ? JSON.stringify([...new FormData(f)].map(([k, v]) => [k, v instanceof File ? v.name + v.size : v])) : ''; };
 function fecharFicha() {
   if (retrato() === fichaInicial) return $('#ficha').close();
   perguntar('Descartar o que você digitou?', 'As alterações desta ficha ainda não foram salvas.', 'Descartar', async () => {
