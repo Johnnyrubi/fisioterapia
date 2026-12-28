@@ -4,6 +4,7 @@ import { PLANOS, PLANO_INICIAL } from './planos.js';
 import { CADASTROS, CAMPOS_CONTA, validar, validarCampos, validarUsuario, erroSenha, CAMPOS_RECEBER, lerDinheiro } from './cadastros.js';
 import { MAX_FOTOS } from './fotos.js';
 import { hoje, somarDias, somarMeses, formas, fimDe, situacaoContrato, situacaoCobranca, pagamentoDe, renovarSozinho, MESES } from './financas.js';
+import { validarRelatorio } from './relatorios.js';
 import { MAX_ALUNOS, comecoDaSemana, validarSessao } from './agenda.js';
 
 export const demonstracao = {
@@ -96,9 +97,16 @@ function verCobranca(k) {
   novo('13', '34', 'Mensal', '60000', somarDias(d, 3), 'seg,qua');
   novo('14', '31', 'Avulso', '18000', somarDias(d, 1));
   pagar(novo('15', '33', 'Avulso', '11000', somarDias(d, -1)), 1, 'Dinheiro');
+  // Meses anteriores, para os gráficos terem história.
+  const antigo = (paciente, servico, forma, valor, meses, fim, meio) => { const c = novo(paciente, servico, forma, valor, somarMeses(d, -meses), 'seg,qua'); for (let i = cobrancas.length; i--;) if (cobrancas[i].contrato_id === c.id && cobrancas[i].vencimento >= somarMeses(d, -fim)) cobrancas.splice(i, 1); c.cancelado_em = somarMeses(d, -fim); pagar(c, 99, meio); };
+  antigo('15', '34', 'Mensal', '64000', 11, 3, 'Pix');
+  antigo('13', '34', 'Mensal', '60000', 9, 1, 'Dinheiro');
+  antigo('12', '35', 'Trimestral', '315000', 7, 3, 'Cartão de crédito');
+  antigo('11', '35', 'Mensal', '112000', 6, 4, 'Cartão de débito');
 }
 
 banco.agenda = [];
+banco.relatorios = [];
 { // Uma semana de exemplo, sempre a atual
   const seg = somarDias(comecoDaSemana(hoje()), 1);
   const nova = (dia, inicio, fim, servico_id, pacientes, profissional_id = '1', nome = '') => banco.agenda.push({ id: ++proximo, dia: somarDias(seg, dia), inicio, fim, nome, observacoes: '', servico_id, profissional_id, pacientes });
@@ -259,6 +267,16 @@ export async function api(metodo, rota, corpo = {}) {
     const nova = { id: ++proximo, ...valores };
     banco.agenda.push(nova);
     return { ...nova };
+  }
+  if (nome === 'relatorios') {
+    if (!atual.admin) falha(403, 'Só a administração vê as finanças');
+    if (metodo === 'GET') return structuredClone(banco.relatorios).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    if (metodo === 'DELETE') { banco.relatorios = banco.relatorios.filter(r => r.id !== +id); return {}; }
+    const { valores, erros } = validarRelatorio(corpo);
+    conferir(erros);
+    const r = { id: banco.relatorios.find(x => x.nome === valores.nome)?.id ?? ++proximo, ...valores };
+    banco.relatorios = [...banco.relatorios.filter(x => x.id !== r.id), r];
+    return structuredClone(r);
   }
   if (nome === 'financas') {
     if (!atual.admin) falha(403, 'Só a administração vê as finanças');
