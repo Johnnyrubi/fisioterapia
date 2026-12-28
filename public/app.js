@@ -93,7 +93,7 @@ function ajustarCadastro() {
   const nova = FORMS.cadastro.elements.tipo.value === 'nova', f = FORMS.cadastro;
   f.elements.clinica.disabled = $('#bloco-nova').hidden = !nova || !!demonstracao;
   f.elements.codigo.disabled = $('#bloco-codigo').hidden = nova || !!demonstracao;
-  f.querySelector('.apoio').textContent = nova && !demonstracao ? 'Depois de enviar, analisamos o cadastro e liberamos o acesso' : 'Para quem trabalha na clínica';
+  f.querySelector('.apoio').textContent = nova && !demonstracao ? 'Você confirma o e-mail, e nós analisamos o cadastro e liberamos o acesso' : 'Para quem trabalha na clínica';
 }
 FORMS.cadastro.addEventListener('change', ev => { if (ev.target.name === 'tipo') { mostrarErros(FORMS.cadastro, null); ajustarCadastro(); } });
 
@@ -139,8 +139,8 @@ function mostrarLogin(cadastro = false, mensagem = '') {
   mostrarTela(cadastro ? 'cadastro' : 'entrar', mensagem);
 }
 /** Conta criada e confirmada, mas ainda sem acesso aos dados. */
-function mostrarPendente(clinicaNova) {
-  mostrarLogin(false, clinicaNova ? 'Cadastro recebido. Vamos analisar e liberar a sua clínica. Depois disso, é só entrar aqui com seu e-mail e senha' : `${demonstracao ? 'E-mail confirmado' : 'Conta criada'}. Falta a administração da clínica liberar o seu acesso`);
+function mostrarPendente(falta = 'Falta a administração da clínica liberar o seu acesso') {
+  mostrarLogin(false, `E-mail confirmado. ${falta}`);
   FORMS.entrar.querySelector('.alerta').classList.add('boa');
   if (demonstracao) $('#aviso-demo').textContent = demonstracao.avisos.pendente;
 }
@@ -241,13 +241,11 @@ aoEnviar($('#form-entrar'), async d => {
 });
 aoEnviar(FORMS.cadastro, async d => {
   const r = await api('POST', '/cadastro', d);
-  if (r.pronta) return abrirSistema(await api('POST', '/entrar', d));
-  if (r.pendente) return mostrarPendente(r.clinica);
   pedirCodigo(r.pedido, r.email);
 });
 aoEnviar(FORMS.codigo, async d => {
   const r = await api('POST', '/cadastro/confirmar', { pedido, codigo: d.codigo.trim() });
-  if (r.pendente) return mostrarPendente();
+  if (r.pendente) return mostrarPendente(r.falta);
   await abrirSistema(r);
   avisar('E-mail confirmado. Sua conta está pronta');
 });
