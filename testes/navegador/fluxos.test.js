@@ -27,6 +27,7 @@ const caso = (nome, fn, opcoes) => test(nome, { timeout: 30_000 }, async () => {
   await ctx.close();
 });
 const entrar = async pg => { await pg.click('#form-entrar .primario'); await pg.waitForSelector('#lista table'); };
+const filtros = pg => pg.click('.aba-filtros');
 const nomes = pg => pg.locator('#lista tbody tr td:first-child').allInnerTexts();
 
 caso('entra, busca, filtra e abre "Todos" de novo', async pg => {
@@ -35,10 +36,78 @@ caso('entra, busca, filtra e abre "Todos" de novo', async pg => {
   await pg.fill('#busca', 'livia');
   await pg.waitForFunction(() => document.querySelectorAll('#lista tbody tr').length === 1);
   await pg.fill('#busca', '');
+  assert.ok(await pg.isHidden('#ferramentas'));
+  await filtros(pg);
   await pg.click('[data-filtro="Alta"]');
   assert.match((await nomes(pg)).join('|'), /^Sérgio Tavares[^|]*$/);
   await pg.click('[data-filtro=""]');
   assert.equal((await nomes(pg)).length, 6);
+});
+caso('tabela: ordena pela coluna, agrupa, filtra e volta como estava', async pg => {
+  await entrar(pg);
+  const primeiros = async () => (await pg.locator('#lista .nome').allInnerTexts()).join('|');
+  await pg.click('[data-ordem=nome]');
+  await pg.click('[data-ordem=nome]');
+  assert.match(await primeiros(), /^Sérgio[^]*Beatriz Amaral$/);
+  assert.equal(await pg.getAttribute('th:has([data-ordem=nome])', 'aria-sort'), 'descending');
+  await filtros(pg);
+  await pg.selectOption('#ordenar', 'valor');
+  assert.deepEqual(await pg.locator('#sentido option').allInnerTexts(), ['Menor valor primeiro', 'Maior valor primeiro']);
+  await pg.selectOption('#sentido', '-1');
+  assert.match(await primeiros(), /^João Pedro Salles\|/);
+  await pg.selectOption('#agrupar', 'situacao');
+  assert.deepEqual((await pg.locator('.grupo th').allInnerTexts()).map(t => t.replace(/\s*\d+$/, '')), ['Em tratamento', 'Aguardando avaliação', 'Alta']);
+  await pg.selectOption('[data-coluna=profissional_id]', 'Helena Duarte');
+  assert.equal(await pg.locator('#lista tbody tr:not(.grupo)').count(), 2);
+  await pg.locator('#lista .nome').first().click();
+  await pg.waitForSelector('#pagina');
+  await pg.click('.voltar');
+  await pg.waitForSelector('#lista .grupo');
+  assert.equal(await pg.locator('#lista tbody tr:not(.grupo)').count(), 2);
+  await pg.click('[data-acao=limpar-filtros]');
+  assert.equal(await pg.locator('#lista tbody tr').count(), 6);
+});
+caso('todas as tabelas têm a aba de filtros, com agrupar e ordenar', async pg => {
+  await entrar(pg);
+  for (const [secao, grupo] of [['pacientes', 'pagamento'], ['profissionais', 'situacao'], ['servicos', 'modalidade'], ['contratos', 'servico'], ['documentos', 'categoria'], ['financas', 'situacao'], ['usuarios', 'permissao']]) {
+    await pg.click(`#menu a[href="#${secao}"]`);
+    await pg.waitForFunction(s => location.hash === '#' + s && document.querySelector('#menu [aria-current]').hash === '#' + s && document.querySelector('#lista table'), secao);
+    await filtros(pg);
+    const antes = await pg.locator('#lista tbody tr').count();
+    await pg.selectOption('#agrupar', grupo);
+    assert.ok(await pg.locator('.grupo').count() >= 1, secao);
+    assert.equal(await pg.locator('#lista tbody tr:not(.grupo)').count(), antes, secao);
+    await pg.locator('#lista [data-ordem]').first().click();
+    assert.equal(await pg.locator('#lista [aria-sort]').count(), 1, secao);
+  }
+});
+caso('página do paciente: edita, avisa antes de sair sem salvar e cria matrícula ao lado', async pg => {
+  await entrar(pg);
+  await pg.click('#lista .nome:has-text("Marina Couto")');
+  await pg.waitForSelector('#pagina');
+  assert.equal(await pg.innerText('#conteudo h1'), 'Marina Couto');
+  assert.match(await pg.innerText('#ao-lado'), /Plano 2 vezes/);
+  await pg.fill('#f-nome', '');
+  await pg.click('#pagina .primario');
+  await pg.waitForSelector('#f-nome-erro');
+  await pg.fill('#f-nome', 'Marina Couto Lima');
+  await pg.click('#menu a[href="#servicos"]');
+  await pg.click('#confirma [data-fechar]');
+  assert.equal(await pg.inputValue('#f-nome'), 'Marina Couto Lima');
+  await pg.click('#ao-lado [data-acao=contratar]');
+  await pg.selectOption('#f-servico_id', { label: 'Sessão individual' });
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('#ao-lado :text("Sessão individual")');
+  assert.equal(await pg.inputValue('#f-nome'), 'Marina Couto Lima', 'o que foi digitado continua lá');
+  await pg.click('#pagina .primario');
+  await pg.waitForSelector('h1:has-text("Marina Couto Lima")');
+  await pg.click('#menu a[href="#servicos"]');
+  await pg.waitForSelector('h1:has-text("Serviços")');
+  await pg.goBack();
+  await pg.fill('#f-nome', 'Outro');
+  await pg.click('.voltar');
+  await pg.click('#confirma .primario');
+  await pg.waitForSelector('#lista .nome:has-text("Marina Couto Lima")');
 });
 caso('texto com HTML aparece como texto, nunca como código', async pg => {
   await entrar(pg);
@@ -73,6 +142,7 @@ caso('conta nova espera a liberação da administração', async pg => {
 caso('serviço: a ficha muda com a modalidade e o plano exige uma forma de pagamento', async pg => {
   await entrar(pg);
   await pg.click('#menu a[href="#servicos"]');
+  await filtros(pg);
   await pg.click('[data-filtro="Plano"]');
   assert.equal(await pg.locator('#lista tbody tr').count(), 2);
   await pg.click('[data-acao=novo]');
@@ -90,9 +160,10 @@ caso('serviço: a ficha muda com a modalidade e o plano exige uma forma de pagam
   const texto = (await linha.innerText()).replace(/\s+/g, ' ');
   assert.match(texto, /R\$ 1\.500,00 por trimestre equivale a R\$ 500,00 por mês/);
   assert.doesNotMatch(texto, /999/);
-  await linha.locator('[data-acao=editar]').click();
-  await pg.click('#ficha .primario'); // salvar sem mudar nada mantém o valor
-  await pg.waitForSelector('#ficha', { state: 'hidden' });
+  await linha.locator('.nome').click();
+  await pg.click('#pagina .primario'); // salvar sem mudar nada mantém o valor
+  await pg.waitForSelector('#aviso:has-text("Alterações salvas")');
+  await pg.click('.voltar');
   assert.match((await linha.innerText()).replace(/\s+/g, ' '), /R\$ 1\.500,00 por trimestre/);
 });
 caso('Johnny: cadastro, plano, cobrança, pagamento e situação de volta no paciente', async pg => {
@@ -239,6 +310,7 @@ for (const largura of [320, 390, 768, 1280]) for (const larga of [false, true])
     await entrar(pg);
     for (const h of ['pacientes', 'profissionais', 'servicos', 'contratos', 'documentos', 'financas', 'usuarios']) {
       await pg.click(`#menu a[href="#${h}"]`);
+      if (await pg.locator('.aba-filtros').isVisible() && await pg.locator('#ferramentas').isHidden()) await pg.click('.aba-filtros');
       assert.ok(await sobra() <= 0, h);
     }
   }, { viewport: { width: largura, height: 800 } });
