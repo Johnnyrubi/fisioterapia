@@ -83,6 +83,12 @@ export async function api(metodo, rota, corpo) {
       // E-mail confirmado, mas o acesso ainda depende da liberação: o servidor diz o que falta.
       try { return await entrarNaConta(); } catch (e) { if (e.status === 403) return { pendente: true, falta: e.message }; throw e; }
     }
+    case '/cadastro/reenviar': {
+      const r = await pedir('/auth/v1/resend', { method: 'POST', json: { type: 'signup', email: corpo.pedido } });
+      if (r.status === 429) throw falha(429, 'Espere um minuto antes de pedir outro código');
+      if (!r.ok) throw falha(r.status, 'Não conseguimos enviar o e-mail. Tente de novo em instantes');
+      return {};
+    }
     case '/sair': { const t = sessao?.acesso; guardar(null); if (t) await encerrar(t).catch(() => {}); return {}; }
     case '/conta/sair-dos-outros': {
       const r = await encerrar(await tokenAtual(), 'others');
