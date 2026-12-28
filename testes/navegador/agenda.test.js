@@ -31,7 +31,8 @@ const meio = async l => { await l.scrollIntoViewIfNeeded(); const b = await l.bo
 /** Ponto da agenda em um dia e horário. */
 const ponto = (pg, dia, hora) => pg.evaluate(([d, h]) => { const r = document.querySelector(`.ag-dia[data-dia="${d}"]`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 24 * h]; }, [dia, hora]);
 async function arrastar(pg, de, ate) { await pg.mouse.move(...de); await pg.mouse.down(); await pg.mouse.move(de[0] + 8, de[1] + 8); await pg.mouse.move(...ate, { steps: 6 }); await pg.mouse.up(); }
-const item = (pg, t) => pg.locator('.ag-item', { hasText: t }).first();
+/** Abre a aba em que o item está e devolve o item. */
+const item = async (pg, t, aba = 'alunos') => { await pg.click(`#ag-aba-${aba}`); return pg.locator(`#ag-lista-${aba} .ag-item`, { hasText: t }).first(); };
 const na = (pg, dia, t) => pg.locator(`[data-dia="${dia}"] .ag-sessao`, { hasText: t });
 /** Diminui a agenda, para a manhã e a tarde caberem na janela. */
 const diminuir = async pg => { await pg.click('[data-ag=menor]'); await pg.click('[data-ag=menor]'); };
@@ -39,15 +40,15 @@ const SEXTA = '2027-01-01', QUINTA = '2026-12-31';
 
 caso('arrasta aluno e serviço, solta aluno dentro da sessão, move e estica', async pg => {
   await diminuir(pg);
-  await arrastar(pg, await meio(item(pg, 'Beatriz Amaral')), await ponto(pg, SEXTA, 12));
+  await arrastar(pg, await meio(await item(pg, 'Beatriz Amaral')), await ponto(pg, SEXTA, 12));
   const bia = na(pg, SEXTA, 'Beatriz Amaral');
   assert.match(await bia.innerText(), /12:00 – 13:00/);
-  await arrastar(pg, await meio(item(pg, 'Sessão individual')), await ponto(pg, QUINTA, 11));
+  await arrastar(pg, await meio(await item(pg, 'Sessão individual', 'servicos')), await ponto(pg, QUINTA, 11));
   const s = na(pg, QUINTA, 'Sessão individual');
   assert.match(await s.innerText(), /11:00 – 12:00/);
-  await arrastar(pg, await meio(item(pg, 'Dalva Ribeiro')), await meio(s));
+  await arrastar(pg, await meio(await item(pg, 'Dalva Ribeiro')), await meio(s));
   await na(pg, QUINTA, 'Dalva Ribeiro').waitFor();
-  await arrastar(pg, await meio(item(pg, 'Marina Couto')), await meio(s));
+  await arrastar(pg, await meio(await item(pg, 'Marina Couto')), await meio(s));
   await na(pg, QUINTA, 'Marina Couto, Dalva Ribeiro').waitFor();
   assert.equal(await pg.locator(`[data-dia="${QUINTA}"] .ag-sessao`).count(), 2);
 
@@ -105,7 +106,7 @@ caso('dia, mês e ano; tamanho da agenda e das listas; soltar no mês', async pg
 
   await pg.selectOption('.ag-vista', 'mes');
   await pg.waitForFunction(() => document.querySelectorAll('.ag-celula .ag-sessao').length > 5);
-  await arrastar(pg, await meio(item(pg, 'Lívia Moretti')), await meio(pg.locator('.ag-celula[data-dia="2026-12-16"]')));
+  await arrastar(pg, await meio(await item(pg, 'Lívia Moretti')), await meio(pg.locator('.ag-celula[data-dia="2026-12-16"]')));
   assert.match(await na(pg, '2026-12-16', 'Lívia').innerText(), /08:00/);
   await arrastar(pg, await meio(na(pg, '2026-12-16', 'Lívia')), await meio(pg.locator('.ag-celula[data-dia="2026-12-17"]')));
   await na(pg, '2026-12-17', 'Lívia').waitFor();
@@ -118,6 +119,16 @@ caso('dia, mês e ano; tamanho da agenda e das listas; soltar no mês', async pg
   await pg.click('[data-ag=depois]');
   assert.match(await pg.innerText('.ag-titulo'), /18 de dezembro/);
 });
+caso('sessões e alunos ficam em abas, uma de cada vez', async pg => {
+  const ver = async () => [await pg.isVisible('#ag-lista-servicos'), await pg.isVisible('#ag-lista-alunos')];
+  assert.deepEqual(await ver(), [true, false]);
+  await pg.click('#ag-aba-alunos');
+  assert.deepEqual(await ver(), [false, true]);
+  await pg.fill('.ag-busca', 'livia');
+  assert.equal(await pg.locator('.ag-alunos .ag-item').count(), 1);
+  await pg.focus('#ag-aba-alunos'); await pg.keyboard.press('ArrowLeft');
+  assert.deepEqual(await ver(), [true, false]);
+});
 caso('teclado: Enter abre e Delete pergunta', async pg => {
   const aula = na(pg, '2026-12-30', 'Aula de coluna');
   await aula.focus(); await pg.keyboard.press('Enter');
@@ -126,7 +137,7 @@ caso('teclado: Enter abre e Delete pergunta', async pg => {
   await pg.waitForSelector('#confirma[open]');
 });
 caso('avisa quando o aluno já tem sessão no horário', async pg => {
-  await arrastar(pg, await meio(item(pg, 'Dalva Ribeiro')), await ponto(pg, '2026-12-28', 7.5));
+  await arrastar(pg, await meio(await item(pg, 'Dalva Ribeiro')), await ponto(pg, '2026-12-28', 7.5));
   await pg.waitForSelector('#aviso:has-text("Dalva Ribeiro já tem outra sessão")');
 });
 for (const width of [390, 1100]) caso(`nada vaza para o lado em ${width}px, e o toque abre a ficha`, async pg => {

@@ -6,13 +6,14 @@ import { simples } from './lista.js';
 
 const HORA = { menor: 40, maior: 136, passo: 16 }; // altura de uma hora, em pixels
 const LISTA = { menor: 180, maior: 520, passo: 24 }; // largura das listas, em pixels
+const ABAS = { servicos: 'Sessões', alunos: 'Alunos' };
 const NOVA_NO_MES = 8 * 60; // no mês e no ano não há horas: a sessão nova começa às 8h
 const data = dia => new Date(`${dia}T12:00:00`);
 const escrever = (dia, o) => data(dia).toLocaleDateString('pt-BR', o);
 
 /** "abrirFicha(sessao)" edita (com id) ou cria (sem id). As demais funções vêm de app.js. */
 export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, aoFalhar }) {
-  let raiz, vista = innerWidth <= 820 ? 'dia' : 'semana', dia = hoje(), sessoes = [], busca = '', pedido = 0;
+  let raiz, vista = innerWidth <= 820 ? 'dia' : 'semana', dia = hoje(), sessoes = [], busca = '', aba = 'servicos', pedido = 0;
   let altura = 72, largura = 270, rolou = false, arrasto = null, menu = null;
 
   const $ = s => raiz.querySelector(s);
@@ -35,8 +36,9 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
         <button type="button" class="primario" data-ag="nova">Nova sessão</button></div>
       <div class="ag-corpo">
         <aside class="ag-listas" aria-label="Arraste para a agenda">
-          <h3>Sessões</h3><div class="ag-servicos"></div>
-          <h3>Alunos</h3><input type="search" class="ag-busca" aria-label="Buscar aluno" placeholder="Buscar aluno"><div class="ag-alunos"></div>
+          <div class="ag-abas" role="tablist" aria-label="O que arrastar">${Object.entries(ABAS).map(([k, t]) => `<button type="button" role="tab" id="ag-aba-${k}" data-aba-lista="${k}" aria-controls="ag-lista-${k}">${t}</button>`).join('')}</div>
+          <div class="ag-servicos" id="ag-lista-servicos" role="tabpanel" aria-labelledby="ag-aba-servicos"></div>
+          <div id="ag-lista-alunos" role="tabpanel" aria-labelledby="ag-aba-alunos"><input type="search" class="ag-busca" aria-label="Buscar aluno" placeholder="Buscar aluno"><div class="ag-alunos"></div></div>
         </aside>
         <div class="ag-divisor" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Largura das listas" aria-valuemin="${LISTA.menor}" aria-valuemax="${LISTA.maior}"></div>
         <div class="ag-quadro"></div>
@@ -46,8 +48,18 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
     $('.ag-busca').oninput = ev => { busca = ev.target.value; desenharAlunos(); };
     ligar($('.agenda'));
     medirLista(largura);
+    abrirAba(aba);
     desenharListas();
     await carregar();
+  }
+  function abrirAba(qual) {
+    aba = qual;
+    for (const k in ABAS) {
+      const b = $(`#ag-aba-${k}`);
+      b.setAttribute('aria-selected', k === aba);
+      b.tabIndex = k === aba ? 0 : -1;
+      $(`#ag-lista-${k}`).hidden = k !== aba;
+    }
   }
   function desenharListas() {
     const ativos = dados.servicos.filter(s => s.situacao !== 'Inativo').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -328,6 +340,12 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
     });
     $('.ag-vista').addEventListener('change', ev => { vista = ev.target.value; rolou = false; carregar(); });
     e.addEventListener('keydown', ev => {
+      if (ev.target.closest('.ag-abas')) {
+        if (!['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+        ev.preventDefault();
+        abrirAba(aba === 'alunos' ? 'servicos' : 'alunos');
+        return $(`#ag-aba-${aba}`).focus();
+      }
       if (ev.target.closest('.ag-divisor')) {
         const n = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
         if (n) { ev.preventDefault(); medirLista(largura + n * LISTA.passo); }
@@ -339,9 +357,10 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
       if (ev.key === 'Delete') { ev.preventDefault(); excluir(s); }
     });
     e.addEventListener('click', ev => {
-      const ir = ev.target.closest('[data-ir]'), b = ev.target.closest('[data-ag]');
+      const lista = ev.target.closest('[data-aba-lista]'), ir = ev.target.closest('[data-ir]'), b = ev.target.closest('[data-ag]');
       const s = ev.target.closest('.ag-sessao');
       if (s && ev.pointerType === 'touch') return abrirFicha(achar(s.dataset.sessao)); // no toque não há botão direito: a ficha tem tudo
+      if (lista) return abrirAba(lista.dataset.abaLista);
       if (ir) { dia = ir.dataset.ir; vista = ir.dataset.para ?? 'dia'; rolou = false; return carregar(); }
       if (!b) return;
       const k = b.dataset.ag;
