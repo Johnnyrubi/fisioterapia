@@ -64,6 +64,23 @@ test('se o e-mail não sai, o cadastro é desfeito e o código da clínica conti
   await m.cadastrar(pessoa(0, { codigo: codigo_admin }));
   assert.equal((await m.entrar(pessoa(0).email, pessoa(0).senha)('GET', '/eu')).admin, true);
 });
+test('cadastro sem confirmação dá lugar a um novo; o confirmado, nunca', async () => {
+  const { m, codigo_equipe } = await comAdmin(), p = pessoa(1, { codigo: codigo_equipe });
+  await m.anonimo('POST', '/cadastro', { ...p, email: 'errado@clinica.com' });
+  await m.anonimo('POST', '/cadastro', p); // mesmo telefone, e-mail corrigido
+  assert.deepEqual([m.porEmail.has('errado@clinica.com'), m.porEmail.has(p.email)], [false, true]);
+  await assert.rejects(m.anonimo('POST', '/cadastro', p), st(429), 'não vira enxurrada de e-mails');
+  await m.sql("update usuarios set criado_em = now() - interval '2 minutes'");
+  await m.cadastrar(p);
+  await m.sql("update usuarios set criado_em = now() - interval '2 minutes'");
+  await assert.rejects(m.anonimo('POST', '/cadastro', p), erro('email'));
+  assert.ok(m.entrar(p.email, p.senha));
+
+  await m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica: 'Primeira' }));
+  await m.sql("update usuarios set criado_em = now() - interval '2 minutes'");
+  await m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica: 'Segunda' }));
+  assert.deepEqual((await m.sql('select nome from clinicas where not liberada')).map(c => c.nome), ['Segunda']);
+});
 test('enxurrada de clínicas falsas é barrada, sem deixar conta solta', async () => {
   const { m } = await comAdmin(), antes = m.porEmail.size;
   await m.sql("insert into clinicas (nome) select 'x' from generate_series(1, 30)");
