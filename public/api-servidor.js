@@ -32,6 +32,10 @@ async function abrirSessao(tipo, json) {
   if (tipo === 'refresh_token') guardar(null);
   throw falha(401, tipo === 'password' ? 'E-mail ou senha incorretos' : 'Sua sessão terminou. Entre de novo');
 }
+/** Entra com a sessão recém-aberta. Sem permissão para usar o sistema, ela é encerrada na hora. */
+async function entrarNaConta() {
+  try { return await chamar('GET', '/eu'); } catch (e) { const t = sessao?.acesso; guardar(null); if (t) encerrar(t).catch(() => {}); throw e; }
+}
 async function tokenAtual() {
   if (!sessao) return '';
   // Vários pedidos ao mesmo tempo esperam a mesma renovação.
@@ -67,7 +71,17 @@ export async function api(metodo, rota, corpo) {
     case '/entrar': {
       guardar(null);
       await abrirSessao('password', { email: String(corpo.email).trim().toLowerCase(), password: corpo.senha });
-      try { return await chamar('GET', '/eu'); } catch (e) { const t = sessao?.acesso; guardar(null); if (t) encerrar(t).catch(() => {}); throw e; }
+      return entrarNaConta();
+    }
+    case '/cadastro/confirmar': {
+      guardar(null);
+      const r = await pedir('/auth/v1/verify', { method: 'POST', json: { type: 'email', email: corpo.pedido, token: corpo.codigo } });
+      if (r.status === 429) throw falha(429, 'Muitas tentativas. Espere um minuto e tente de novo');
+      if (r.status >= 500) throw falha(r.status, 'Não foi possível confirmar agora. Tente de novo em instantes');
+      if (!r.ok) throw falha(422, 'O e-mail não foi confirmado', { codigo: 'Código incorreto ou vencido. Confira o e-mail mais recente' });
+      guardar(await r.json());
+      // E-mail confirmado, mas o acesso ainda depende da liberação: o servidor diz o que falta.
+      try { return await entrarNaConta(); } catch (e) { if (e.status === 403) return { pendente: true, falta: e.message }; throw e; }
     }
     case '/sair': { const t = sessao?.acesso; guardar(null); if (t) await encerrar(t).catch(() => {}); return {}; }
     case '/conta/sair-dos-outros': {
