@@ -10,7 +10,7 @@ const hoje = diaNoBrasil(new Date());
 async function comAdmin() {
   const m = await montar();
   const { codigo_admin, codigo_equipe } = (await m.sql('select * from clinicas'))[0];
-  await m.anonimo('POST', '/cadastro', pessoa(0, { codigo: codigo_admin }));
+  await m.cadastrar(pessoa(0, { codigo: codigo_admin }));
   const api = m.entrar(pessoa(0).email, pessoa(0).senha);
   await api('GET', '/eu');
   return { m, codigo_admin, codigo_equipe, api };
@@ -21,7 +21,7 @@ const plano = { modalidade: 'Plano', nome: 'Plano 2x', frequencia: '2 vezes na s
 test('primeiro acesso exige o código, que só vale uma vez', async () => {
   const m = await montar(), { codigo_admin } = (await m.sql('select * from clinicas'))[0];
   for (const codigo of ['', 'errado', undefined, { a: 1 }]) await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(0, { codigo })), erro('codigo'));
-  for (const n of [0, 1]) await m.anonimo('POST', '/cadastro', pessoa(n, { codigo: codigo_admin }));
+  for (const n of [0, 1]) await m.cadastrar(pessoa(n, { codigo: codigo_admin }));
   assert.equal((await m.sql('select codigo_admin from clinicas'))[0].codigo_admin, codigo_admin, 'cadastrar não gasta o código, só entrar');
   const dois = await Promise.allSettled([0, 1].map(n => m.entrar(pessoa(n).email, pessoa(n).senha)('GET', '/eu')));
   const [dona] = dois.filter(x => x.status === 'fulfilled');
@@ -33,7 +33,7 @@ test('primeiro acesso exige o código, que só vale uma vez', async () => {
 test('clínica nova: separada, sem acesso até ser liberada, e a dona vira administração dela', async () => {
   const { m } = await comAdmin();
   for (const clinica of ['', '  ', 'x'.repeat(121)]) await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica })), erro('clinica'));
-  assert.deepEqual(await m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica: 'Mover Bem', liberada: true })), { pendente: true, clinica: true });
+  assert.deepEqual(await m.cadastrar(pessoa(2, { tipo: 'nova', clinica: 'Mover Bem', liberada: true })), { pedido: pessoa(2).email, email: pessoa(2).email });
   const dona = m.entrar(pessoa(2).email, pessoa(2).senha);
   for (const r of ['/eu', '/pacientes', '/financas']) await assert.rejects(dona('GET', r), st(403), r);
   await m.sql("update clinicas set liberada = true where nome = 'Mover Bem'");
@@ -41,6 +41,28 @@ test('clínica nova: separada, sem acesso até ser liberada, e a dona vira admin
   assert.deepEqual([eu.admin, eu.clinica, eu.codigo_equipe.length], [true, 'Mover Bem', 12]);
   assert.equal((await dona('GET', '/usuarios')).length, 1);
   await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(2, { tipo: 'nova', clinica: 'Outra' })), erro('email'));
+});
+test('sem o código do e-mail ninguém entra; conta criada em Acessos já nasce confirmada', async () => {
+  const { m, api, codigo_equipe } = await comAdmin(), p = pessoa(1);
+  await m.anonimo('POST', '/cadastro', { ...p, codigo: codigo_equipe });
+  assert.equal(m.enviados.at(-1), p.email);
+  assert.equal(m.entrar(p.email, p.senha), null);
+  assert.equal(m.confirmar(p.email, '000000'), false);
+  assert.ok(m.confirmar(p.email) && m.entrar(p.email, p.senha));
+  const antes = m.enviados.length;
+  await api('POST', '/usuarios', pessoa(2));
+  assert.equal(m.enviados.length, antes);
+  assert.equal((await m.entrar(pessoa(2).email, pessoa(2).senha)('GET', '/eu')).aprovado, true);
+});
+test('se o e-mail não sai, o cadastro é desfeito e o código da clínica continua valendo', async () => {
+  const m = await montar(), { codigo_admin } = (await m.sql('select * from clinicas'))[0], enviar = m.contas.enviarCodigo;
+  m.contas.enviarCodigo = async () => { throw Object.assign(new Error('fora do ar'), { status: 503 }); };
+  await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(0, { codigo: codigo_admin })), st(503));
+  await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(0, { tipo: 'nova', clinica: 'X' })), st(503));
+  assert.deepEqual([m.porEmail.size, (await m.sql('select 1 from usuarios')).length, (await m.sql('select 1 from clinicas')).length], [0, 0, 1]);
+  m.contas.enviarCodigo = enviar;
+  await m.cadastrar(pessoa(0, { codigo: codigo_admin }));
+  assert.equal((await m.entrar(pessoa(0).email, pessoa(0).senha)('GET', '/eu')).admin, true);
 });
 test('enxurrada de clínicas falsas é barrada, sem deixar conta solta', async () => {
   const { m } = await comAdmin(), antes = m.porEmail.size;
@@ -54,7 +76,7 @@ test('sem sessão, nada é entregue', async () => {
 });
 test('equipe: pede acesso com o código, espera a liberação e não vira administração', async () => {
   const { m, api, codigo_equipe } = await comAdmin();
-  assert.deepEqual(await m.anonimo('POST', '/cadastro', pessoa(1, { codigo: codigo_equipe, admin: true, aprovado: true })), { pendente: true });
+  assert.deepEqual(await m.cadastrar(pessoa(1, { codigo: codigo_equipe, admin: true, aprovado: true })), { pedido: pessoa(1).email, email: pessoa(1).email });
   const bia = m.entrar(pessoa(1).email, pessoa(1).senha);
   await assert.rejects(bia('GET', '/pacientes'), st(403));
   const u = (await api('GET', '/usuarios')).find(x => x.email === pessoa(1).email);
@@ -69,7 +91,7 @@ test('equipe: pede acesso com o código, espera a liberação e não vira admini
 test('uma clínica nunca vê nem altera nada da outra', async () => {
   const { m, api } = await comAdmin();
   const { codigo_admin } = (await m.sql("insert into clinicas (nome, liberada) values ('Outra', true) returning *"))[0];
-  await m.anonimo('POST', '/cadastro', pessoa(1, { codigo: codigo_admin }));
+  await m.cadastrar(pessoa(1, { codigo: codigo_admin }));
   const outra = m.entrar(pessoa(1).email, pessoa(1).senha);
   const p = await api('POST', '/pacientes', paciente), s = await api('POST', '/servicos', plano);
   const c = await api('POST', '/contratos', { paciente_id: String(p.id), servico_id: String(s.id), forma: 'Mensal', valor: '640', inicio: hoje, dias: 'seg,qua' });

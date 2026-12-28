@@ -47,7 +47,7 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
       conferir(erros);
       if (Number((await um("select count(*) as n from clinicas where not liberada and criado_em > now() - interval '1 day'")).n) >= 30) falha(429, 'Recebemos muitos cadastros hoje. Tente de novo amanhã');
       await criarUsuario(valores, 0, { admin: true, aprovado: true, clinicaNova: c.valores.clinica });
-      return { pendente: true, clinica: true };
+      return { pedido: valores.email, email: valores.email };
     }
     const codigo = String(corpo.codigo ?? '').trim().toLowerCase();
     const clinica = codigo && await um('select id, codigo_admin is not distinct from $1 as dono from clinicas where codigo_admin = $1 or codigo_equipe = $1', [codigo]);
@@ -55,17 +55,18 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
     else await jaCadastrado(valores, erros, clinica.id);
     conferir(erros);
     await criarUsuario(valores, clinica.id, { convite: clinica.dono ? codigo : '' });
-    return clinica.dono ? { pronta: true } : { pendente: true };
+    return { pedido: valores.email, email: valores.email }; // falta digitar o código enviado por e-mail
   }
 
   async function jaCadastrado(v, erros, clinica, menos = 0) {
     if (v.email && !erros.email && await um('select 1 as ha from usuarios where email = $1 and id <> $2::bigint', [v.email, menos])) erros.email = 'Este e-mail já está cadastrado';
     if (!erros.telefone && await um('select 1 as ha from usuarios where telefone = $1 and clinica_id = $2::bigint and id <> $3::bigint', [v.telefone, clinica, menos])) erros.telefone = 'Este número já está cadastrado';
   }
-  async function criarUsuario(v, clinica, { admin = false, aprovado = false, convite = '', clinicaNova = '' }) {
-    const auth = await contas.criar(v.email, v.senha);
+  async function criarUsuario(v, clinica, { admin = false, aprovado = false, convite = '', clinicaNova = '', confirmada = false }) {
+    const auth = await contas.criar(v.email, v.senha, confirmada);
     if (!auth) conferir({ email: 'Este e-mail já está cadastrado' });
     try {
+      if (!confirmada) await contas.enviarCodigo(v.email);
       return await tx(async q => {
         if (clinicaNova) clinica = (await q('insert into clinicas (nome, codigo_admin) values ($1, null) returning id', [clinicaNova]))[0].id;
         return mostrarUsuario((await q(`insert into usuarios (auth_id, clinica_id, nome, email, telefone, plano, admin, aprovado, convite) values ($1::uuid, $2::bigint, $3, $4, $5, $6, $7::boolean, $8::boolean, $9) returning ${USUARIO}`,
@@ -132,7 +133,7 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
       const { valores, erros } = validarUsuario(corpo);
       await jaCadastrado(valores, erros, clinica);
       conferir(erros);
-      const u = await criarUsuario(valores, clinica, { admin: !!corpo.admin, aprovado: true });
+      const u = await criarUsuario(valores, clinica, { admin: !!corpo.admin, aprovado: true, confirmada: true });
       await registrar(sql, 'cadastrou', nome, u.id);
       return u;
     }
