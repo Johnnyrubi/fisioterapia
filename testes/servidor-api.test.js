@@ -11,7 +11,9 @@ async function comAdmin() {
   const m = await montar();
   const { codigo_admin, codigo_equipe } = (await m.sql('select * from clinicas'))[0];
   await m.anonimo('POST', '/cadastro', pessoa(0, { codigo: codigo_admin }));
-  return { m, codigo_admin, codigo_equipe, api: m.entrar(pessoa(0).email, pessoa(0).senha) };
+  const api = m.entrar(pessoa(0).email, pessoa(0).senha);
+  await api('GET', '/eu');
+  return { m, codigo_admin, codigo_equipe, api };
 }
 const paciente = { nome: 'Ana Lima', nascimento: '1990-01-01', telefone: '11987654321', situacao: 'Em tratamento', termo: '1' };
 const plano = { modalidade: 'Plano', nome: 'Plano 2x', frequencia: '2 vezes na semana', renovacao: 'Automática', valor_mensal: '640', situacao: 'Ativo' };
@@ -19,9 +21,14 @@ const plano = { modalidade: 'Plano', nome: 'Plano 2x', frequencia: '2 vezes na s
 test('primeiro acesso exige o código, que só vale uma vez', async () => {
   const m = await montar(), { codigo_admin } = (await m.sql('select * from clinicas'))[0];
   for (const codigo of ['', 'errado', undefined, { a: 1 }]) await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(0, { codigo })), erro('codigo'));
-  const dois = await Promise.allSettled([0, 1].map(n => m.anonimo('POST', '/cadastro', pessoa(n, { codigo: codigo_admin }))));
+  for (const n of [0, 1]) await m.anonimo('POST', '/cadastro', pessoa(n, { codigo: codigo_admin }));
+  assert.equal((await m.sql('select codigo_admin from clinicas'))[0].codigo_admin, codigo_admin, 'cadastrar não gasta o código, só entrar');
+  const dois = await Promise.allSettled([0, 1].map(n => m.entrar(pessoa(n).email, pessoa(n).senha)('GET', '/eu')));
+  const [dona] = dois.filter(x => x.status === 'fulfilled');
   assert.equal(dois.filter(x => x.status === 'fulfilled').length, 1);
-  assert.equal(m.porEmail.size, 1, 'a conta de quem perdeu a corrida é desfeita');
+  assert.deepEqual([dona.value.admin, 'convite' in dona.value], [true, false]);
+  assert.equal(dois.find(x => x.status === 'rejected').reason.status, 403, 'quem chega depois espera a liberação');
+  await assert.rejects(m.anonimo('POST', '/cadastro', pessoa(2, { codigo: codigo_admin })), erro('codigo'));
 });
 test('clínica nova: separada, sem acesso até ser liberada, e a dona vira administração dela', async () => {
   const { m } = await comAdmin();
