@@ -36,4 +36,4 @@ Precisa do Node 22 ou mais novo.
 
 **Site:** o Vercel publica sozinho a cada envio para a `main`. As configurações estão em `vercel.json` e não há variáveis para preencher.
 
-**Função:** não é publicada pelo Vercel. Depois de mudar `servidor/`, `public/cadastros.js`, `public/financas.js` ou `public/planos.js`, publique a função `api` no Supabase com `servidor/supabase.js` como entrada e a verificação de JWT desligada, porque a própria função confere a sessão.
+**Função:** não é publicada pelo Vercel. Depois de mudar `servidor/`, `public/cadastros.js`, `public/financas.js`, `public/agenda.js` ou `public/planos.js`, publique a função `api` no Supabase com `servidor/supabase.js` como entrada e a verificação de JWT desligada, porque a própria função confere a sessão.
