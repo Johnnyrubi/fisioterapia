@@ -338,7 +338,7 @@ function desenharSecao() {
     ${financas ? painelFinancas() : ''}${secao === 'usuarios' && usuario.codigo_equipe ? `<p class="convite">Código da clínica: <b>${esc(usuario.codigo_equipe)}</b> <span>Passe só para quem trabalha aqui. Quem usa o código ainda espera você liberar.</span></p>` : ''}
     <div class="filtros" ${indice.length ? '' : 'hidden'}>
       <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado">
-      ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
+      ${opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas || d.feminino ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : ''}
     </div>
     <p class="contagem" role="status"></p><div id="lista"></div>`;
   $('#busca').value = busca;
@@ -378,13 +378,13 @@ function eloContrato(l) {
   const dele = dados.contratos.filter(c => c.paciente_id === String(l.id) && !c.cancelado_em);
   const c = dele.find(x => x.pagamento === 'Atrasado') ?? dele.find(x => MESES[x.forma]) ?? dele.at(-1);
   return c ? `<button type="button" class="elo ${c.pagamento === 'Atrasado' ? 'ruim' : ''}" data-acao="ver-contratos" data-id="${+l.id}">${esc(c.servico)}: ${esc(c.pagamento.toLowerCase())}</button>`
-    : `<button type="button" class="elo" data-acao="contratar" data-id="${+l.id}">Criar contrato</button>`;
+    : `<button type="button" class="elo" data-acao="contratar" data-id="${+l.id}">Criar matrícula</button>`;
 }
 function acoes(l) {
   const b = (acao, t) => `<button data-acao="${acao}" data-id="${+l.id}" aria-label="${t} ${esc(l.nome)}">${t}</button>`;
   if (secao === 'financas') return l.pago_em ? b('desfazer', 'Desfazer') : b('receber', 'Receber');
   if (secao === 'contratos') return l.cancelado_em ? '' :
-    (['Vencido', 'Vence em breve'].includes(l.situacao) ? b('renovar', 'Renovar') : '') + (MESES[l.forma] ? b('dias', 'Dias') : '') + (l.situacao === 'Avulso' && l.pagamento === 'Em dia' ? '' : b('cancelar', 'Cancelar'));
+    (['Vencida', 'Vence em breve'].includes(l.situacao) ? b('renovar', 'Renovar') : '') + (MESES[l.forma] ? b('dias', 'Dias') : '') + (l.situacao === 'Avulsa' && l.pagamento === 'Em dia' ? '' : b('cancelar', 'Cancelar'));
   if (secao === 'pacientes') return b('documentos', 'Documentos') + b('editar', 'Editar') + b('excluir', 'Excluir');
   if (secao !== 'usuarios') return b('editar', 'Editar') + b('excluir', 'Excluir');
   return (l.aprovado === false ? b('liberar', 'Liberar') : '') + (l.id === usuario.id ? '' : b('excluir', 'Excluir'));
@@ -395,7 +395,7 @@ function desenharLista() {
   const rotulo = c => c.id === 'admin' ? 'Permissão' : c.rotulo;
   if (!indice.length) {
     $('.contagem').textContent = '';
-    $('#lista').innerHTML = secao === 'financas' ? '<div class="vazio"><p>Nenhuma cobrança neste mês. As cobranças são criadas a partir dos contratos.</p></div>' : `<div class="vazio"><p>Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro para começar.</p></div>`;
+    $('#lista').innerHTML = secao === 'financas' ? '<div class="vazio"><p>Nenhuma cobrança neste mês. As cobranças são criadas a partir das matrículas.</p></div>' : `<div class="vazio"><p>${d.feminino ? `Nenhuma ${d.um} cadastrada ainda. Cadastre a primeira` : `Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro`} para começar.</p></div>`;
     return;
   }
   const achados = filtrar(indice, busca, filtro, d.filtro);
@@ -517,11 +517,11 @@ async function abrirContrato(paciente) {
     [dados.pacientes, dados.servicos] = await Promise.all([api('GET', '/pacientes'), api('GET', '/servicos')]);
   } catch (e) { return e.status === 401 ? sessaoTerminou(e) : avisar(e.message); }
   const onde = secao;
-  formulario('Cadastrar contrato', 'Cadastrar contrato', CADASTROS.contratos.campos, { paciente_id: paciente?.id ?? '', inicio: hoje() }, async v => {
+  formulario('Cadastrar matrícula', 'Cadastrar matrícula', CADASTROS.contratos.campos, { paciente_id: paciente?.id ?? '', inicio: hoje() }, async v => {
     const salvo = await api('POST', '/contratos', v);
     dados.contratos = [...dados.contratos, salvo];
     if (secao === onde) desenharSecao();
-    avisar('Contrato criado, com a primeira cobrança');
+    avisar('Matrícula criada, com a primeira cobrança');
   }, (form, alvo) => {
     const f = form.elements, s = dados.servicos.find(x => String(x.id) === f.servico_id.value);
     if (!alvo || alvo === f.servico_id) f.forma.innerHTML = (s ? formas(s) : ['Avulso']).map(x => `<option>${x}</option>`).join('');
@@ -576,15 +576,15 @@ const ACOES = {
   renovar(l) {
     const s = dados.servicos.find(x => String(x.id) === l.servico_id), agora = s?.[PRECO[l.forma]];
     const ajuda = agora && agora !== l.valor ? `O serviço custa hoje ${esc(real(agora))}` : 'Igual ao preço atual do serviço';
-    formulario('Renovar contrato', 'Renovar', [{ id: 'valor', rotulo: `Valor ${l.forma.toLowerCase()}`, tipo: 'dinheiro', obrigatorio: true, largo: true, ajuda }], l, async v => {
+    formulario('Renovar matrícula', 'Renovar', [{ id: 'valor', rotulo: `Valor ${l.forma.toLowerCase()}`, tipo: 'dinheiro', obrigatorio: true, largo: true, ajuda }], l, async v => {
       trocarLinha('contratos', await api('POST', `/contratos/${l.id}/renovar`, v));
-      avisar('Contrato renovado, com uma nova cobrança');
+      avisar('Matrícula renovada, com uma nova cobrança');
     });
   },
-  cancelar: l => perguntar('Cancelar contrato?', `<b>${esc(l.nome)}</b>, ${esc(l.servico)}. O que já venceu continua em aberto, e as cobranças que ainda iam vencer são retiradas. Devoluções precisam ser combinadas à parte.`, 'Cancelar contrato', async () => {
+  cancelar: l => perguntar('Cancelar matrícula?', `<b>${esc(l.nome)}</b>, ${esc(l.servico)}. O que já venceu continua em aberto, e as cobranças que ainda iam vencer são retiradas. Devoluções precisam ser combinadas à parte.`, 'Cancelar matrícula', async () => {
     trocarLinha('contratos', await api('POST', `/contratos/${l.id}/cancelar`));
     $('#confirma').close();
-    avisar('Contrato cancelado');
+    avisar('Matrícula cancelada');
   }, 'Voltar'),
   receber: l => formulario(`Receber ${esc(real(l.valor))}`, 'Confirmar recebimento', CAMPOS_RECEBER, { pago_em: hoje() }, async v => {
     trocarLinha('financas', await api('POST', `/financas/${l.id}/receber`, v));

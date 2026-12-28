@@ -109,7 +109,7 @@ test('contrato: cobra uma vez por período, mesmo com acessos ao mesmo tempo', a
   await assert.rejects(api('POST', '/contratos', { ...base, dias: 'seg' }), erro('dias'));
   await assert.rejects(api('POST', '/contratos', { ...base, forma: 'Anual' }), erro('forma'));
   const c = await api('POST', '/contratos', base);
-  assert.deepEqual([c.nome, c.servico, c.dias, c.valor, c.pagamento, c.situacao], ['Ana Lima', 'Plano 2x', 'seg,qua', '60000', 'Atrasado', 'Ativo']);
+  assert.deepEqual([c.nome, c.servico, c.dias, c.valor, c.pagamento, c.situacao], ['Ana Lima', 'Plano 2x', 'seg,qua', '60000', 'Atrasado', 'Ativa']);
   assert.deepEqual((await api('GET', '/financas')).map(k => k.situacao), ['Atrasada', 'A vencer']);
   m.agora = () => new Date(Date.now() + 40 * 864e5);
   await Promise.all([1, 2, 3].map(() => api('GET', '/contratos')));
@@ -128,7 +128,7 @@ test('receber, não receber duas vezes, desfazer e cancelar', async () => {
   const r = await Promise.allSettled([1, 2].map(() => api('POST', `/financas/${k.id}/receber`, pago)));
   assert.equal(r.filter(x => x.status === 'fulfilled').length, 1);
   assert.equal((await api('POST', `/financas/${k.id}/desfazer`)).situacao, 'Atrasada');
-  assert.equal((await api('POST', `/contratos/${c.id}/cancelar`)).situacao, 'Cancelado');
+  assert.equal((await api('POST', `/contratos/${c.id}/cancelar`)).situacao, 'Cancelada');
   assert.deepEqual((await api('GET', '/financas')).map(x => x.situacao), ['Atrasada']);
   await assert.rejects(api('POST', `/contratos/${c.id}/cancelar`), st(409));
 });
@@ -137,7 +137,7 @@ test('plano manual renova no fim, com valor novo', async () => {
   const p = await api('POST', '/pacientes', paciente), s = await api('POST', '/servicos', { ...plano, renovacao: 'Manual' });
   const c = await api('POST', '/contratos', { paciente_id: String(p.id), servico_id: String(s.id), forma: 'Mensal', valor: '600', inicio: somarDias(hoje, -25), dias: 'seg,qua' });
   assert.equal(c.situacao, 'Vence em breve');
-  assert.equal((await api('POST', `/contratos/${c.id}/renovar`, { valor: '650,00' })).situacao, 'Ativo');
+  assert.equal((await api('POST', `/contratos/${c.id}/renovar`, { valor: '650,00' })).situacao, 'Ativa');
   assert.deepEqual((await api('GET', '/financas')).map(k => k.valor), ['60000', '65000']);
 });
 test('fotos: exige termo, limpa os dados escondidos, e excluir apaga os arquivos', async () => {

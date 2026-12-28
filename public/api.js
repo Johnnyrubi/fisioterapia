@@ -169,8 +169,8 @@ export async function api(metodo, rota, corpo = {}) {
     atualizarCobrancas();
     if (metodo === 'GET') return contratos.map(verContrato);
     const c = contratos.find(x => x.id === +id);
-    if (id && !c) falha(404, 'Este contrato não existe mais');
-    if (c?.cancelado_em) falha(409, 'Este contrato foi cancelado');
+    if (id && !c) falha(404, 'Esta matrícula não existe mais');
+    if (c?.cancelado_em) falha(409, 'Esta matrícula foi cancelada');
     const conferirDias = (v, frequencia, erros) => {
       const n = parseInt(frequencia, 10);
       if (!erros.dias && v.dias.split(',').length !== n) erros.dias = `Escolha ${n} dias, a frequência deste plano`;
@@ -193,7 +193,7 @@ export async function api(metodo, rota, corpo = {}) {
       return verContrato(c);
     }
     if (acao === 'renovar') {
-      if (!['Vencido', 'Vence em breve'].includes(situacaoContrato(c, hoje()))) falha(409, 'Este contrato ainda não precisa ser renovado');
+      if (!['Vencida', 'Vence em breve'].includes(situacaoContrato(c, hoje()))) falha(409, 'Esta matrícula ainda não precisa ser renovada');
       const valor = lerDinheiro(corpo.valor ?? '');
       if (!valor) conferir({ valor: 'Valor inválido. Exemplo: 150,00' });
       // Dentro do prazo, emenda no fim do período. Vencido, recomeça hoje, sem cobrar o tempo parado.
@@ -208,7 +208,7 @@ export async function api(metodo, rota, corpo = {}) {
       c.dias = valores.dias;
       return verContrato(c);
     }
-    falha(405, 'Contratos não são apagados. Use Cancelar para manter o histórico');
+    falha(405, 'Matrículas não são apagadas. Use Cancelar para manter o histórico');
   }
   if (nome === 'documentos' && metodo !== 'DELETE') {
     const d = banco.documentos.find(x => x.id === +id);
@@ -255,9 +255,9 @@ export async function api(metodo, rota, corpo = {}) {
   if (metodo === 'DELETE') {
     if (nome === 'usuarios' && existente === atual) falha(409, 'Para excluir a sua conta, use Minha conta');
     if (nome === 'usuarios') delete senhas[id];
-    if (nome === 'pacientes' && contratos.some(c => c.paciente_id === id)) falha(409, 'Este paciente tem contratos. Para manter o histórico financeiro, mude a situação dele para Alta');
+    if (nome === 'pacientes' && contratos.some(c => c.paciente_id === id)) falha(409, 'Este paciente tem matrículas. Para manter o histórico financeiro, mude a situação dele para Alta');
     if (nome === 'pacientes' && banco.documentos.some(d => d.paciente_id === id)) falha(409, 'Este paciente tem documentos guardados. Mude a situação dele para Alta');
-    if (nome === 'servicos' && contratos.some(c => c.servico_id === id)) falha(409, 'Este serviço tem contratos. Mude a situação dele para Inativo');
+    if (nome === 'servicos' && contratos.some(c => c.servico_id === id)) falha(409, 'Este serviço tem matrículas. Mude a situação dele para Inativo');
     banco[nome] = lista.filter(l => l.id !== +id);
     if (nome === 'profissionais') banco.pacientes.forEach(x => { if (x.profissional_id === id) x.profissional_id = ''; });
     return {};

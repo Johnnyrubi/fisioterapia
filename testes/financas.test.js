@@ -23,10 +23,10 @@ test('manual, avulso e cancelado não renovam sozinhos', () => {
 });
 test('plano manual avisa, vence, e cancelado prevalece', () => {
   const c = plano({ base: '2027-01-05', renovacao: 'Manual' });
-  assert.equal(situacaoContrato(c, '2027-01-10'), 'Ativo');
+  assert.equal(situacaoContrato(c, '2027-01-10'), 'Ativa');
   assert.equal(situacaoContrato(c, '2027-01-30'), 'Vence em breve');
-  assert.equal(situacaoContrato(c, '2027-02-05'), 'Vencido');
-  assert.equal(situacaoContrato({ ...c, cancelado_em: '2027-01-06' }, '2027-03-01'), 'Cancelado');
+  assert.equal(situacaoContrato(c, '2027-02-05'), 'Vencida');
+  assert.equal(situacaoContrato({ ...c, cancelado_em: '2027-01-06' }, '2027-03-01'), 'Cancelada');
 });
 const cob = [
   { valor: '100', vencimento: '2027-01-05', pago_em: '2027-02-02' },

@@ -1,16 +1,16 @@
 # Regras de negócio
 
-O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobranças ou permissões.
+O que já foi decidido sobre o sistema. Leia antes de mexer em matrículas, cobranças ou permissões.
 "Decidido" veio do dono do produto. "Adotado" é uma escolha provisória, feita para o sistema funcionar, e pode mudar.
 
 ## Cadastros e como se ligam
 
-    Paciente ──< Contrato >── Serviço
+    Paciente ──< Matrícula >─ Serviço
                     │
                     └──< Cobrança
 
 - **Serviço:** o que a clínica vende e o preço atual.
-- **Contrato:** o que um paciente fechou, por quanto e desde quando.
+- **Matrícula:** o que um paciente fechou, por quanto e desde quando. No código e no banco ainda se chama `contratos`.
 - **Cobrança:** cada valor a receber, com vencimento e pagamento.
 - O paciente não tem "tipo". A mesma pessoa pode ter consulta avulsa e plano. (decidido)
 
@@ -20,22 +20,22 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 - Sessão é individual. (decidido)
 - Plano reúne várias sessões em dias diferentes, 2 ou 4 vezes na semana. (decidido)
 - Plano pode ser pago por mês, trimestre ou ano. (decidido) Basta oferecer uma dessas formas. (adotado)
-- Serviço inativo não aparece em contratos novos. Os contratos antigos continuam. (adotado)
+- Serviço inativo não aparece em matrículas novas. As antigas continuam. (adotado)
 
-## Contratos
+## Matrículas
 
-- O contrato guarda uma **cópia** do nome, do valor, da frequência e da renovação do serviço. Mudar o serviço não altera quem já fechou. (adotado)
+- A matrícula guarda uma **cópia** do nome, do valor, da frequência e da renovação do serviço. Mudar o serviço não altera quem já fechou. (adotado)
 - O valor combinado pode ser diferente do preço do serviço, para descontos. (adotado)
 - O número de dias escolhidos é igual à frequência do plano. (adotado)
-- Contratos não são apagados, só cancelados. Paciente ou serviço com contrato também não pode ser apagado. (adotado)
+- Matrículas não são apagadas, só canceladas. Paciente ou serviço com matrícula também não pode ser apagado. (adotado)
 
 | Situação | Quando |
 |---|---|
-| Avulso | Consulta ou sessão, sem renovação |
-| Ativo | Plano dentro do período, ou com renovação automática |
+| Avulsa | Consulta ou sessão, sem renovação |
+| Ativa | Plano dentro do período, ou com renovação automática |
 | Vence em breve | Plano manual a 10 dias ou menos do fim |
-| Vencido | Plano manual que chegou ao fim |
-| Cancelado | Cancelado por alguém da clínica |
+| Vencida | Plano manual que chegou ao fim |
+| Cancelada | Cancelada por alguém da clínica |
 
 ### Renovação
 
@@ -49,7 +49,7 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 
 ## Cobranças
 
-- A primeira vence no início do contrato. As seguintes, a cada 1, 3 ou 12 meses, no mesmo dia. Dia 31 vira o último dia nos meses curtos e volta ao 31 depois. (adotado)
+- A primeira vence no início da matrícula. As seguintes, a cada 1, 3 ou 12 meses, no mesmo dia. Dia 31 vira o último dia nos meses curtos e volta ao 31 depois. (adotado)
 - Paga, A vencer ou Atrasada. No dia do vencimento ainda não está atrasada. (adotado)
 - O recebimento é registrado à mão, com data e meio de pagamento, e pode ser desfeito. Não há pagamento parcial. (adotado)
 - "Recebido no mês" conta pela data em que o dinheiro entrou, não pelo vencimento. (adotado)
@@ -74,7 +74,7 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em contratos, cobran
 
 | | Equipe | Administração |
 |---|---|---|
-| Pacientes, fisioterapeutas, serviços, contratos, documentos | Sim | Sim |
+| Pacientes, fisioterapeutas, serviços, matrículas, documentos | Sim | Sim |
 | Finanças e Acessos | Não | Sim |
 
 - Conta criada pela própria pessoa exige o código da clínica e só entra depois de liberada pela administração. (adotado)

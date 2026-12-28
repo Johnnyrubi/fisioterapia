@@ -25,11 +25,11 @@ export const formas = s => s.modalidade !== 'Plano' ? ['Avulso'] : Object.keys(M
 export const fimDe = c => MESES[c.forma] ? somarMeses(c.base, MESES[c.forma] * c.periodos) : '';
 
 export function situacaoContrato(c, dia) {
-  if (c.cancelado_em) return 'Cancelado';
-  if (!MESES[c.forma]) return 'Avulso';
-  if (c.renovacao === 'Automática') return 'Ativo';
+  if (c.cancelado_em) return 'Cancelada';
+  if (!MESES[c.forma]) return 'Avulsa';
+  if (c.renovacao === 'Automática') return 'Ativa';
   const fim = fimDe(c);
-  return fim <= dia ? 'Vencido' : fim <= somarDias(dia, AVISO_FIM) ? 'Vence em breve' : 'Ativo';
+  return fim <= dia ? 'Vencida' : fim <= somarDias(dia, AVISO_FIM) ? 'Vence em breve' : 'Ativa';
 }
 export const situacaoCobranca = (k, dia) => k.pago_em ? 'Paga' : k.vencimento < dia ? 'Atrasada' : 'A vencer';
 

@@ -123,7 +123,7 @@ caso('Johnny: cadastro, plano, cobrança, pagamento e situação de volta no pac
   assert.match(await linha.innerText(), /Paga[\s\S]*Pix/);
   await pg.click('#menu a[href="#pacientes"]');
   await linha.locator('.elo').click();
-  await pg.waitForFunction(() => document.querySelector('#conteudo h1').textContent === 'Contratos');
+  await pg.waitForFunction(() => document.querySelector('#conteudo h1').textContent === 'Matrículas');
   assert.equal(await pg.locator('#lista tbody tr').count(), 1);
   assert.match(await linha.innerText(), /Em dia/);
 });

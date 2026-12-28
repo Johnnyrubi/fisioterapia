@@ -91,7 +91,7 @@ test('contrato gera uma cobrança e guarda o preço combinado, mesmo se o servi�
   const api = await nova();
   await api('POST', '/entrar', demo);
   const c = await api('POST', '/contratos', contrato);
-  assert.deepEqual([c.dias, c.valor, c.pagamento, c.situacao], ['seg,qua', '60000', 'A pagar', 'Ativo']);
+  assert.deepEqual([c.dias, c.valor, c.pagamento, c.situacao], ['seg,qua', '60000', 'A pagar', 'Ativa']);
   const s = (await api('GET', '/servicos')).find(x => x.id === 34);
   await api('PUT', '/servicos/34', { ...s, valor_mensal: '999', valor_trimestral: '', valor_anual: '' });
   assert.deepEqual((await dele(api, c.id)).map(k => k.valor), ['60000']);
@@ -125,10 +125,10 @@ test('cancelar mantém o que venceu e retira o que ia vencer', async () => {
 test('renovar só perto do fim, com valor novo e uma cobrança a mais', async () => {
   const api = await nova();
   await api('POST', '/entrar', demo);
-  const lista = await api('GET', '/contratos'), perto = lista.find(c => c.situacao === 'Vence em breve'), ativo = lista.find(c => c.situacao === 'Ativo');
+  const lista = await api('GET', '/contratos'), perto = lista.find(c => c.situacao === 'Vence em breve'), ativo = lista.find(c => c.situacao === 'Ativa');
   await assert.rejects(api('POST', `/contratos/${ativo.id}/renovar`, { valor: '1' }), status(409));
   const r = await api('POST', `/contratos/${perto.id}/renovar`, { valor: '3.300,00' });
-  assert.equal(r.situacao, 'Ativo');
+  assert.equal(r.situacao, 'Ativa');
   assert.deepEqual((await dele(api, perto.id)).map(k => k.valor), ['315000', '330000']);
 });
 test('paciente e serviço com contrato não são apagados', async () => {

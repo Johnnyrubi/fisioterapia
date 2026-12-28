@@ -49,7 +49,7 @@ export const CADASTROS = {
   },
   // Liga um paciente a um serviço. "extras" são colunas calculadas, que não aparecem na ficha.
   contratos: {
-    titulo: 'Contratos', um: 'contrato',
+    titulo: 'Matrículas', um: 'matrícula', feminino: true,
     campos: [
       { id: 'paciente_id', rotulo: 'Paciente', tipo: 'ref', de: 'pacientes', obrigatorio: true, largo: true },
       { id: 'servico_id', rotulo: 'Serviço', tipo: 'ref', de: 'servicos', obrigatorio: true, largo: true },
@@ -61,7 +61,7 @@ export const CADASTROS = {
     extras: [
       { id: 'nome', rotulo: 'Paciente', tipo: 'texto' }, { id: 'servico', rotulo: 'Serviço', tipo: 'texto' }, { id: 'fim', rotulo: 'Período até', tipo: 'dia' },
       { id: 'pagamento', rotulo: 'Pagamento', tipo: 'texto' },
-      { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Ativo', 'Vence em breve', 'Vencido', 'Avulso', 'Cancelado'] },
+      { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Ativa', 'Vence em breve', 'Vencida', 'Avulsa', 'Cancelada'] },
     ],
     colunas: ['nome', 'servico', 'valor', 'fim', 'pagamento', 'situacao'],
   },

@@ -1,6 +1,6 @@
 # Leve Fisioterapia
 
-Sistema para clínica: pacientes, fisioterapeutas, serviços, contratos, documentos, finanças e acessos da equipe.
+Sistema para clínica: pacientes, fisioterapeutas, serviços, matrículas, documentos, finanças e acessos da equipe.
 
 | Parte | Onde fica | Pasta |
 |---|---|---|

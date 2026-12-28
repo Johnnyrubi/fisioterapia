@@ -196,8 +196,8 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
     if (!id) falha(405, 'Ação não permitida');
     await tx(async q => {
       const [c] = await q(`select ${CONTRATO} from contratos where id = $1::bigint and clinica_id = $2::bigint for update`, [id, clinica]);
-      if (!c) falha(404, 'Este contrato não existe mais');
-      if (c.cancelado_em) falha(409, 'Este contrato foi cancelado');
+      if (!c) falha(404, 'Esta matrícula não existe mais');
+      if (c.cancelado_em) falha(409, 'Esta matrícula foi cancelada');
       if (metodo === 'POST' && acao === 'cancelar') {
         await q('update contratos set cancelado_em = $1::date where id = $2::bigint and clinica_id = $3::bigint', [hoje, id, clinica]);
         // O que já venceu continua devido. O que ainda ia vencer deixa de ser cobrado.
@@ -205,7 +205,7 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
         return registrar(q, 'cancelou', nome, id);
       }
       if (metodo === 'POST' && acao === 'renovar') {
-        if (!['Vencido', 'Vence em breve'].includes(situacaoContrato(c, hoje))) falha(409, 'Este contrato ainda não precisa ser renovado');
+        if (!['Vencida', 'Vence em breve'].includes(situacaoContrato(c, hoje))) falha(409, 'Esta matrícula ainda não precisa ser renovada');
         const valor = lerDinheiro(corpo.valor ?? '');
         if (!valor) conferir({ valor: 'Valor inválido. Exemplo: 150,00' });
         const base = fimDe(c) > hoje ? fimDe(c) : hoje;
@@ -220,7 +220,7 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
         await q('update contratos set dias = $1 where id = $2::bigint and clinica_id = $3::bigint', [valores.dias, id, clinica]);
         return registrar(q, 'mudou os dias', nome, id);
       }
-      falha(405, 'Contratos não são apagados. Use Cancelar para manter o histórico');
+      falha(405, 'Matrículas não são apagadas. Use Cancelar para manter o histórico');
     });
     return (await verContratos(id))[0];
   }
@@ -313,9 +313,9 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
   if (id && !await um(`select 1 as ha from ${nome} where id = $1::bigint and clinica_id = $2::bigint`, [id, clinica])) falha(404, 'Este cadastro não existe mais');
   if (metodo === 'DELETE' && id) {
     const ha = (t, col) => um(`select 1 as ha from ${t} where ${col} = $1::bigint and clinica_id = $2::bigint limit 1`, [id, clinica]);
-    if (nome === 'pacientes' && await ha('contratos', 'paciente_id')) falha(409, 'Este paciente tem contratos. Para manter o histórico financeiro, mude a situação dele para Alta');
+    if (nome === 'pacientes' && await ha('contratos', 'paciente_id')) falha(409, 'Este paciente tem matrículas. Para manter o histórico financeiro, mude a situação dele para Alta');
     if (nome === 'pacientes' && await ha('documentos', 'paciente_id')) falha(409, 'Este paciente tem documentos guardados. Mude a situação dele para Alta');
-    if (nome === 'servicos' && await ha('contratos', 'servico_id')) falha(409, 'Este serviço tem contratos. Mude a situação dele para Inativo');
+    if (nome === 'servicos' && await ha('contratos', 'servico_id')) falha(409, 'Este serviço tem matrículas. Mude a situação dele para Inativo');
     await tx(async q => { await q(`delete from ${nome} where id = $1::bigint and clinica_id = $2::bigint`, [id, clinica]); await registrar(q, 'excluiu', nome, id); });
     return {};
   }
