@@ -30,7 +30,12 @@ async function abrirSessao(tipo, json) {
   if (r.status === 429) throw falha(429, 'Muitas tentativas. Espere um minuto e tente de novo');
   if (r.status >= 500) throw falha(r.status, 'O login está fora do ar. Tente de novo em instantes');
   if (tipo === 'refresh_token') guardar(null);
+  else if ((await r.json().catch(() => ({}))).error_code === 'email_not_confirmed') throw Object.assign(falha(403, 'Falta confirmar o seu e-mail. Digite o código que enviamos ou peça outro'), { confirmar: json.email });
   throw falha(401, tipo === 'password' ? 'E-mail ou senha incorretos' : 'Sua sessão terminou. Entre de novo');
+}
+/** Entra com a sessão recém-aberta. Sem permissão para usar o sistema, ela é encerrada na hora. */
+async function entrarNaConta() {
+  try { return await chamar('GET', '/eu'); } catch (e) { const t = sessao?.acesso; guardar(null); if (t) encerrar(t).catch(() => {}); throw e; }
 }
 async function tokenAtual() {
   if (!sessao) return '';
@@ -67,7 +72,23 @@ export async function api(metodo, rota, corpo) {
     case '/entrar': {
       guardar(null);
       await abrirSessao('password', { email: String(corpo.email).trim().toLowerCase(), password: corpo.senha });
-      try { return await chamar('GET', '/eu'); } catch (e) { const t = sessao?.acesso; guardar(null); if (t) encerrar(t).catch(() => {}); throw e; }
+      return entrarNaConta();
+    }
+    case '/cadastro/confirmar': {
+      guardar(null);
+      const r = await pedir('/auth/v1/verify', { method: 'POST', json: { type: 'email', email: corpo.pedido, token: corpo.codigo } });
+      if (r.status === 429) throw falha(429, 'Muitas tentativas. Espere um minuto e tente de novo');
+      if (r.status >= 500) throw falha(r.status, 'Não foi possível confirmar agora. Tente de novo em instantes');
+      if (!r.ok) throw falha(422, 'O e-mail não foi confirmado', { codigo: 'Código incorreto ou vencido. Confira o e-mail mais recente' });
+      guardar(await r.json());
+      // E-mail confirmado, mas o acesso ainda depende da liberação: o servidor diz o que falta.
+      try { return await entrarNaConta(); } catch (e) { if (e.status === 403) return { pendente: true, falta: e.message }; throw e; }
+    }
+    case '/cadastro/reenviar': {
+      const r = await pedir('/auth/v1/resend', { method: 'POST', json: { type: 'signup', email: corpo.pedido } });
+      if (r.status === 429) throw falha(429, 'Espere um minuto antes de pedir outro código');
+      if (!r.ok) throw falha(r.status, 'Não conseguimos enviar o e-mail. Tente de novo em instantes');
+      return {};
     }
     case '/sair': { const t = sessao?.acesso; guardar(null); if (t) await encerrar(t).catch(() => {}); return {}; }
     case '/conta/sair-dos-outros': {

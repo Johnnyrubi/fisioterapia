@@ -37,3 +37,14 @@ Precisa do Node 22 ou mais novo.
 **Site:** o Vercel publica sozinho a cada envio para a `main`. As configurações estão em `vercel.json` e não há variáveis para preencher.
 
 **Função:** não é publicada pelo Vercel. Depois de mudar `servidor/`, `public/cadastros.js`, `public/financas.js` ou `public/planos.js`, publique a função `api` no Supabase com `servidor/supabase.js` como entrada e a verificação de JWT desligada, porque a própria função confere a sessão.
+
+## E-mail de confirmação
+
+O Supabase gera, envia e confere o código. No painel dele, em Authentication:
+
+1. **Emails, SMTP Settings:** os dados do serviço de e-mail. O envio que já vem no Supabase só entrega para membros da organização. A senha do SMTP fica só no painel, nunca neste repositório.
+2. **Emails, Templates, Confirm signup:** o assunto e o conteúdo de `supabase/modelos/confirmar-email.html`.
+3. **Sign In / Providers, Email:** "Confirm email" ligado e código de 6 números.
+4. **Rate Limits:** o limite de e-mails por hora, que vale para o sistema todo.
+
+Na primeira publicação, siga esta ordem, para ninguém ficar sem conseguir se cadastrar: painel acima, migração `20261228170000_convite.sql`, função `api` e, por último, o site.

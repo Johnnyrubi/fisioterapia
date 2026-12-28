@@ -12,10 +12,15 @@ import { criarServidor } from '../../scripts/servir.js';
 import { atender } from '../../servidor/rotas.js';
 import { montar, pessoa } from '../apoio.js';
 
-let m, falso, site, nav, base, pasta, validade = 3600;
+let m, falso, site, nav, base, pasta, validade = 3600, cheio = false;
 const renovacoes = new Map(), vistos = [];
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*, authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE' };
 
+function abrir(dono) {
+  const access_token = randomUUID(), refresh_token = randomUUID();
+  m.sessoes.set(access_token, dono); renovacoes.set(refresh_token, dono);
+  return { access_token, refresh_token, expires_in: validade };
+}
 async function responder(req, res) {
   const enviar = (s, c) => { res.writeHead(s, { ...CORS, 'Content-Type': 'application/json' }); res.end(JSON.stringify(c)); };
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
@@ -27,10 +32,19 @@ async function responder(req, res) {
     const c = await pedido.json();
     const dono = u.searchParams.get('grant_type') === 'password' ? (m.porEmail.get(c.email)?.senha === c.password && m.porEmail.get(c.email).id) : renovacoes.get(c.refresh_token);
     if (!dono) return enviar(400, { error_code: 'invalid_credentials' });
+    if (![...m.porEmail.values()].find(x => x.id === dono)?.confirmada) return enviar(400, { error_code: 'email_not_confirmed' });
     renovacoes.delete(c.refresh_token);
-    const acesso = randomUUID(), refresh_token = randomUUID();
-    m.sessoes.set(acesso, dono); renovacoes.set(refresh_token, dono);
-    return enviar(200, { access_token: acesso, refresh_token, expires_in: validade });
+    return enviar(200, abrir(dono));
+  }
+  if (u.pathname === '/auth/v1/verify') {
+    const c = await pedido.json();
+    return c.type === 'email' && m.confirmar(c.email, c.token) ? enviar(200, abrir(m.porEmail.get(c.email).id)) : enviar(403, { error_code: 'otp_expired' });
+  }
+  if (u.pathname === '/auth/v1/resend') {
+    const c = await pedido.json();
+    if (cheio) return enviar(429, { error_code: 'over_email_send_rate_limit' });
+    if (c.type === 'signup' && m.porEmail.get(c.email)?.confirmada === false) await m.contas.enviarCodigo(c.email);
+    return enviar(200, {});
   }
   if (u.pathname === '/auth/v1/logout') { m.sessoes.delete(token); return enviar(200, {}); }
   let corpo = {};
@@ -57,6 +71,9 @@ test.after(async () => { await nav?.close(); site?.close(); falso?.close(); fals
 const preencher = async (pg, f, d) => { for (const [k, v] of Object.entries(d)) await pg.fill(`#${f}-${k}`, v); };
 const entrar = async (pg, p) => { await preencher(pg, 'e', { email: p.email, senha: p.senha }); await pg.click('#form-entrar .primario'); };
 
+const digitarCodigo = async (pg, codigo) => { await pg.waitForSelector('#form-codigo', { state: 'visible' }); await pg.fill('#k-codigo', codigo); await pg.click('#form-codigo .primario'); };
+const codigoDe = p => m.porEmail.get(p.email).codigo;
+
 test('do primeiro acesso à foto do paciente, com os dados guardados de verdade', { timeout: 60_000 }, async () => {
   const ctx = await nav.newContext(), pg = await ctx.newPage(), erros = [];
   pg.setDefaultTimeout(6000);
@@ -70,6 +87,7 @@ test('do primeiro acesso à foto do paciente, com os dados guardados de verdade'
   assert.match(await pg.innerText('#c-codigo-erro'), /incorreto/);
   await pg.fill('#c-codigo', (await m.sql('select codigo_admin from clinicas'))[0].codigo_admin);
   await pg.click('#form-cadastro .primario');
+  await digitarCodigo(pg, codigoDe(pessoa(0)));
   await pg.waitForSelector('#sistema', { state: 'visible' });
 
   await pg.click('[data-acao=novo]');
@@ -111,7 +129,24 @@ test('conta da equipe espera liberação; token vencido se renova uma vez só; s
   await pg.check('[name=tipo][value=equipe]');
   await preencher(pg, 'c', { ...pessoa(1), codigo: (await m.sql('select codigo_equipe from clinicas'))[0].codigo_equipe });
   await pg.click('#form-cadastro .primario');
-  await pg.waitForSelector('.alerta.boa:has-text("Conta criada")');
+  await pg.waitForSelector('#form-codigo', { state: 'visible' });
+  assert.equal(await pg.innerText('#para'), pessoa(1).email);
+  // Fechou a página antes de confirmar: ao entrar, volta para o código.
+  await pg.reload();
+  await entrar(pg, pessoa(1));
+  await pg.waitForSelector('#form-codigo .alerta:has-text("Falta confirmar")');
+  const velho = codigoDe(pessoa(1));
+  cheio = true;
+  await pg.click('#reenviar');
+  await pg.waitForSelector('#form-codigo .alerta:has-text("Espere um minuto")');
+  cheio = false;
+  await pg.click('#reenviar');
+  await pg.waitForSelector('text=Enviamos outro código');
+  await digitarCodigo(pg, velho);
+  await pg.waitForSelector('#k-codigo-erro:has-text("incorreto ou vencido")');
+  await digitarCodigo(pg, codigoDe(pessoa(1)));
+  await pg.waitForSelector('.alerta.boa:has-text("ainda não foi liberada")');
+  assert.equal(await pg.evaluate(() => sessionStorage.length), 0);
   await entrar(pg, pessoa(1));
   await pg.waitForSelector('.alerta:has-text("não foi liberada")');
   assert.equal(await pg.evaluate(() => sessionStorage.length), 0);
@@ -145,7 +180,8 @@ test('da página inicial ao cadastro de uma clínica nova, à análise e à entr
   await pg.click('.heroi a[href="entrar.html#cadastro"]');
   await preencher(pg, 'c', { ...pessoa(4), clinica: 'Mover Bem' });
   await pg.click('#form-cadastro .primario');
-  await pg.waitForSelector('.alerta.boa:has-text("Cadastro recebido")');
+  await digitarCodigo(pg, codigoDe(pessoa(4)));
+  await pg.waitForSelector('.alerta.boa:has-text("em análise")');
   await entrar(pg, pessoa(4));
   await pg.waitForSelector('.alerta:has-text("em análise")');
   await m.sql("update clinicas set liberada = true where nome = 'Mover Bem'");

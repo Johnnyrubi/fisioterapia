@@ -12,15 +12,17 @@ export async function montar() {
     create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);`);
   const pasta = new URL('../supabase/migrations/', import.meta.url);
   for (const f of readdirSync(pasta).sort()) await db.exec(readFileSync(new URL(f, pasta), 'utf8'));
-  const porEmail = new Map(), sessoes = new Map(), arquivos = new Map();
+  const porEmail = new Map(), sessoes = new Map(), arquivos = new Map(), enviados = [];
   const mundo = {
-    db, arquivos, sessoes, porEmail, agora: () => new Date(),
+    db, arquivos, enviados, sessoes, porEmail, agora: () => new Date(),
     sql: async (q, p) => (await db.query(q, p)).rows,
     tx: f => db.transaction(t => f(async (q, p) => (await t.query(q, p)).rows)),
     contas: {
-      async criar(email, senha) { if (porEmail.has(email)) return null; const id = randomUUID(); await db.query('insert into auth.users values ($1)', [id]); porEmail.set(email, { id, senha }); return id; },
+      async criar(email, senha, confirmada = true) { if (porEmail.has(email)) return null; const id = randomUUID(); await db.query('insert into auth.users values ($1)', [id]); porEmail.set(email, { id, senha, confirmada }); return id; },
+      async confirmada(id) { return [...porEmail.values()].some(c => c.id === id && c.confirmada); },
+      async enviarCodigo(email) { enviados.push(email); porEmail.get(email).codigo = String(100000 + enviados.length); },
       async apagar(id) { await db.query('delete from auth.users where id = $1', [id]); for (const [e, c] of porEmail) if (c.id === id) porEmail.delete(e); },
-      async quem(t) { const id = sessoes.get(t); return [...porEmail.values()].some(c => c.id === id) ? id : null; },
+      async quem(t) { const id = sessoes.get(t); return [...porEmail.values()].some(c => c.id === id && c.confirmada) ? id : null; },
       async conferirSenha(email, senha) { return porEmail.get(email)?.senha === senha; },
       async trocarSenha(id, senha) { for (const c of porEmail.values()) if (c.id === id) c.senha = senha; },
     },
@@ -32,10 +34,18 @@ export async function montar() {
   /** Entra e devolve uma função api(metodo, rota, corpo) daquela pessoa. */
   mundo.entrar = (email, senha) => {
     const c = porEmail.get(email);
-    if (c?.senha !== senha) return null;
+    if (c?.senha !== senha || !c.confirmada) return null;
     const token = randomUUID(); sessoes.set(token, c.id);
     return Object.assign((metodo, rota, corpo) => atender({ metodo, rota, corpo, token }, mundo), { token });
   };
+  /** Digita o código recebido por e-mail. */
+  mundo.confirmar = (email, codigo = porEmail.get(email)?.codigo) => {
+    const c = porEmail.get(email);
+    if (!c?.codigo || c.codigo !== codigo) return false;
+    c.codigo = ''; return c.confirmada = true;
+  };
+  /** Cadastra e confirma o e-mail, o caminho completo de quem se cadastra pelo site. */
+  mundo.cadastrar = async corpo => { const r = await mundo.anonimo('POST', '/cadastro', corpo); mundo.confirmar(r.email); return r; };
   mundo.anonimo = (metodo, rota, corpo) => atender({ metodo, rota, corpo }, mundo);
   return mundo;
 }

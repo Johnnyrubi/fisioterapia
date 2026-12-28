@@ -68,6 +68,10 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em matrículas, cobr
 - Qualquer clínica pode se cadastrar pelo site, mas só entra depois de liberada. (adotado)
 - Para liberar: Supabase, Table Editor, tabela `clinicas`, marcar `liberada`. (adotado)
 - Quem cadastra a clínica vira a administração dela. O resto da equipe entra com o código da clínica. (adotado)
+- Quem se cadastra pelo site confirma o e-mail com um código antes de entrar. Confirmar não substitui a liberação. (adotado)
+- O código da administração só é gasto na primeira entrada com o e-mail confirmado. (adotado)
+- Cadastro sem confirmação pode ser refeito e dá lugar ao novo. (adotado)
+- Conta criada pela administração em Acessos não precisa confirmar o e-mail. (adotado)
 - São aceitos até 30 cadastros de clínica por dia sem liberação, contra cadastros falsos. (adotado)
 
 ## Permissões
