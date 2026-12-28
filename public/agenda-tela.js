@@ -30,7 +30,7 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
       <div class="ag-topo"><h1>Agenda</h1>
         <div class="ag-andar"><button type="button" class="contorno" data-ag="hoje">Hoje</button><button type="button" class="contorno seta" data-ag="antes" aria-label="Anterior">‹</button><button type="button" class="contorno seta" data-ag="depois" aria-label="Próximo">›</button></div>
         <h2 class="ag-titulo" aria-live="polite"></h2>
-        <div class="situacoes ag-vistas" role="group" aria-label="Ver por">${Object.entries(VISTAS).map(([k, t]) => `<button type="button" data-vista="${k}">${t}</button>`).join('')}</div>
+        <select class="ag-vista" aria-label="Ver por">${Object.entries(VISTAS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
         <div class="ag-zoom" role="group" aria-label="Tamanho da agenda"><button type="button" class="contorno seta" data-ag="menor" aria-label="Diminuir a agenda">−</button><button type="button" class="contorno seta" data-ag="maior" aria-label="Aumentar a agenda">+</button></div>
         <button type="button" class="primario" data-ag="nova">Nova sessão</button></div>
       <div class="ag-corpo">
@@ -81,7 +81,7 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
     cancelar();
     const quadro = $('.ag-quadro'), antes = quadro.querySelector('.ag-rolagem'), topo = antes?.scrollTop, foco = document.activeElement?.dataset?.sessao;
     $('.ag-titulo').textContent = titulo();
-    raiz.querySelectorAll('[data-vista]').forEach(b => b.setAttribute('aria-pressed', b.dataset.vista === vista));
+    $('.ag-vista').value = vista;
     $('.ag-zoom').hidden = !['dia', 'semana'].includes(vista);
     if (vista === 'mes') desenharMes(quadro); else if (vista === 'ano') desenharAno(quadro); else desenharHoras(quadro);
     const r = $('.ag-rolagem');
@@ -326,6 +326,7 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
       const m = coluna.classList.contains('ag-dia') ? Math.floor((ev.clientY - coluna.getBoundingClientRect().top) / altura * 2) * 30 : NOVA_NO_MES;
       abrirFicha(vazia(coluna.dataset.dia, encaixar(m, DURACAO)));
     });
+    $('.ag-vista').addEventListener('change', ev => { vista = ev.target.value; rolou = false; carregar(); });
     e.addEventListener('keydown', ev => {
       if (ev.target.closest('.ag-divisor')) {
         const n = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
@@ -338,10 +339,9 @@ export function criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha, ao
       if (ev.key === 'Delete') { ev.preventDefault(); excluir(s); }
     });
     e.addEventListener('click', ev => {
-      const v = ev.target.closest('[data-vista]'), ir = ev.target.closest('[data-ir]'), b = ev.target.closest('[data-ag]');
+      const ir = ev.target.closest('[data-ir]'), b = ev.target.closest('[data-ag]');
       const s = ev.target.closest('.ag-sessao');
       if (s && ev.pointerType === 'touch') return abrirFicha(achar(s.dataset.sessao)); // no toque não há botão direito: a ficha tem tudo
-      if (v) { vista = v.dataset.vista; rolou = false; return carregar(); }
       if (ir) { dia = ir.dataset.ir; vista = ir.dataset.para ?? 'dia'; rolou = false; return carregar(); }
       if (!b) return;
       const k = b.dataset.ag;

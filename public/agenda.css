@@ -8,7 +8,7 @@
 .ag-topo .contorno { margin: 0; }
 .ag-topo .seta { width: 44px; padding: 0; font-size: 22px; }
 .ag-andar, .ag-zoom { display: flex; gap: 6px; }
-.ag-vistas { gap: 4px; }
+.ag-vista { width: auto; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 600; cursor: pointer; }
 .ag-corpo { display: grid; grid-template-columns: var(--lista, 270px) 16px minmax(0, 1fr); height: calc(100dvh - 230px); min-height: 420px; }
 .ag-listas { overflow-y: auto; background: var(--folha); border-radius: 20px; padding: 16px; }
 .ag-listas h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }

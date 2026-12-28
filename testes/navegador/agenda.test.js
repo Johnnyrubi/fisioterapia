@@ -103,13 +103,13 @@ caso('dia, mês e ano; tamanho da agenda e das listas; soltar no mês', async pg
   await arrastar(pg, d, [d[0] + 100, d[1]]);
   assert.ok(Math.abs(await larga() - l - 100) < 3);
 
-  await pg.click('[data-vista=mes]');
+  await pg.selectOption('.ag-vista', 'mes');
   await pg.waitForFunction(() => document.querySelectorAll('.ag-celula .ag-sessao').length > 5);
   await arrastar(pg, await meio(item(pg, 'Lívia Moretti')), await meio(pg.locator('.ag-celula[data-dia="2026-12-16"]')));
   assert.match(await na(pg, '2026-12-16', 'Lívia').innerText(), /08:00/);
   await arrastar(pg, await meio(na(pg, '2026-12-16', 'Lívia')), await meio(pg.locator('.ag-celula[data-dia="2026-12-17"]')));
   await na(pg, '2026-12-17', 'Lívia').waitFor();
-  await pg.click('[data-vista=ano]');
+  await pg.selectOption('.ag-vista', 'ano');
   await pg.waitForSelector('.ag-ano [data-dia="2026-12-17"].tem');
   assert.equal(await pg.locator('.ag-ano section').count(), 12);
   await pg.click('.ag-ano [data-dia="2026-12-17"]');
@@ -131,10 +131,10 @@ caso('avisa quando o aluno já tem sessão no horário', async pg => {
 });
 for (const width of [390, 1100]) caso(`nada vaza para o lado em ${width}px, e o toque abre a ficha`, async pg => {
   for (const v of ['dia', 'semana', 'mes', 'ano']) {
-    await pg.click(`[data-vista=${v}]`);
+    await pg.selectOption('.ag-vista', v);
     assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), v);
   }
-  await pg.click('[data-vista=dia]');
+  await pg.selectOption('.ag-vista', 'dia');
   await pg.locator('.ag-sessao').first().tap();
   await pg.waitForSelector('#ficha[open]');
 }, { viewport: { width, height: 800 }, hasTouch: true });
