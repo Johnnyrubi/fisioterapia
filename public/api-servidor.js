@@ -30,6 +30,7 @@ async function abrirSessao(tipo, json) {
   if (r.status === 429) throw falha(429, 'Muitas tentativas. Espere um minuto e tente de novo');
   if (r.status >= 500) throw falha(r.status, 'O login está fora do ar. Tente de novo em instantes');
   if (tipo === 'refresh_token') guardar(null);
+  else if ((await r.json().catch(() => ({}))).error_code === 'email_not_confirmed') throw Object.assign(falha(403, 'Falta confirmar o seu e-mail. Digite o código que enviamos ou peça outro'), { confirmar: json.email });
   throw falha(401, tipo === 'password' ? 'E-mail ou senha incorretos' : 'Sua sessão terminou. Entre de novo');
 }
 /** Entra com a sessão recém-aberta. Sem permissão para usar o sistema, ela é encerrada na hora. */

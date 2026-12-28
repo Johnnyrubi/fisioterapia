@@ -144,6 +144,12 @@ function mostrarPendente(clinicaNova) {
   FORMS.entrar.querySelector('.alerta').classList.add('boa');
   if (demonstracao) $('#aviso-demo').textContent = demonstracao.avisos.pendente;
 }
+function pedirCodigo(qual, email, mensagem) {
+  pedido = qual;
+  $('#para').textContent = email;
+  mostrarTela('codigo', mensagem);
+  $('#k-codigo').focus();
+}
 const sessaoTerminou = e => mostrarLogin(false, e.message);
 
 $('#login').addEventListener('click', ev => {
@@ -230,16 +236,14 @@ aoEnviar($('#form-entrar'), async d => {
   if (!d.email.trim()) erros.email = 'Digite seu e-mail';
   if (!d.senha) erros.senha = 'Digite sua senha';
   if (Object.keys(erros).length) throw Object.assign(new Error('Preencha os campos para entrar'), { erros });
-  await abrirSistema(await api('POST', '/entrar', d));
+  try { await abrirSistema(await api('POST', '/entrar', d)); }
+  catch (e) { if (!e.confirmar) throw e; pedirCodigo(e.confirmar, e.confirmar, e.message); }
 });
 aoEnviar(FORMS.cadastro, async d => {
   const r = await api('POST', '/cadastro', d);
   if (r.pronta) return abrirSistema(await api('POST', '/entrar', d));
   if (r.pendente) return mostrarPendente(r.clinica);
-  pedido = r.pedido;
-  $('#para').textContent = r.email;
-  mostrarTela('codigo');
-  $('#k-codigo').focus();
+  pedirCodigo(r.pedido, r.email);
 });
 aoEnviar(FORMS.codigo, async d => {
   const r = await api('POST', '/cadastro/confirmar', { pedido, codigo: d.codigo.trim() });
