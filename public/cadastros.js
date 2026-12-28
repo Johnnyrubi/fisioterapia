@@ -173,7 +173,7 @@ export function validarCampos(campos, dados) {
     let v = c.tipo === 'area' ? limpar(dados?.[c.id]) : umaLinha(dados?.[c.id]);
     if (c.maiusculas) v = v.toUpperCase();
     if (!v && c.obrigatorio) erros[c.id] = `Preencha: ${c.rotulo.toLowerCase()}`;
-    if (v.length > (c.max ?? (c.tipo === 'area' ? 4000 : 200))) erros[c.id] = 'Texto longo demais';
+    if (v.length > (c.max ?? (['area', 'refs'].includes(c.tipo) ? 4000 : 200))) erros[c.id] = 'Texto longo demais';
     if (v && c.tipo === 'cpf') {
       if (cpfValido(v)) v = digitos(v); else erros[c.id] = 'CPF inválido. Confira os 11 números';
     }
@@ -195,6 +195,11 @@ export function validarCampos(campos, dados) {
       const pedidos = v.split(',');
       if (pedidos.every(d => DIAS.includes(d))) v = DIAS.filter(d => pedidos.includes(d)).join(',');
       else erros[c.id] = 'Escolha os dias da lista';
+    }
+    if (v && c.tipo === 'hora' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) erros[c.id] = 'Horário inválido. Exemplo: 08:30';
+    if (v && c.tipo === 'refs') {
+      const ids = [...new Set(v.split(','))];
+      if (ids.every(i => /^\d{1,12}$/.test(i))) v = ids.sort((a, b) => a - b).join(','); else erros[c.id] = 'Escolha as opções da lista';
     }
     if (v && c.tipo === 'opcao' && !c.opcoes.includes(v)) erros[c.id] = 'Escolha uma opção da lista';
     if (v && c.tipo === 'ref' && !/^\d{1,12}$/.test(v)) erros[c.id] = 'Escolha uma opção da lista';
