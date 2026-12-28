@@ -4,7 +4,9 @@ import { CADASTROS, CAMPOS_CONTA, formatar, precos, seAplica, DIAS, CAMPOS_RECEB
 import { CLINICA, SESSAO } from './config.js';
 import { criarColuna } from './coluna.js';
 import { agrupar, contar, filtrar, filtrarColunas, indexar, ordenar, simples, valoresDe } from './lista.js';
-import { hoje, formas, PRECO, MESES, doMes, resumir, somarMeses } from './financas.js';
+import { hoje, formas, PRECO, MESES, somarMeses } from './financas.js';
+import { desenhar as desenharSvg, nomeDoMes } from './graficos.js';
+import { doPeriodo, GRAFICOS, intervalo, mesesDoGrafico, PERIODOS, planilha, PRONTOS, serie, somarPeriodo, velas } from './relatorios.js';
 import { preparar, MAX_FOTOS } from './fotos.js';
 import { criarAgenda } from './agenda-tela.js';
 import { CAMPOS_SESSAO } from './agenda.js';
@@ -18,7 +20,7 @@ let usuario = null, secao = '', busca = '', filtro = '', limite = PAGINA, indice
 // Como cada lista está arrumada. Vale até sair do sistema.
 let arrumacoes = {};
 const arrumacao = () => arrumacoes[secao] ??= { aberta: false, grupo: '', ordem: '', sentido: 1, filtros: {} };
-const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], financas: [], documentos: [], usuarios: [] };
+const dados = { pacientes: [], profissionais: [], servicos: [], contratos: [], financas: [], relatorios: [], documentos: [], usuarios: [] };
 
 document.title = `${CLINICA.nome} ${CLINICA.ramo}`;
 document.querySelectorAll('[data-nome]').forEach(e => { e.textContent = CLINICA.nome; });
@@ -280,6 +282,7 @@ async function abrirSistema(u) {
   const itens = [['agenda', 'Agenda'], ...Object.entries(CADASTROS).map(([k, c]) => [k, c.titulo])];
   if (u.admin) itens.push(['financas', 'Finanças'], ['usuarios', 'Acessos']);
   mes = hoje().slice(0, 7);
+  comecarFinancas();
   $('#menu').innerHTML = itens.map(([k, t]) => `<a href="#${k}">${t}</a>`).join('');
   await navegar();
 }
@@ -297,7 +300,7 @@ async function navegar() {
   const pedida = secao;
   $('#conteudo').classList.toggle('larga', secao === 'agenda');
   try {
-    const precisa = secao === 'agenda' ? ['pacientes', 'profissionais', 'servicos'] : [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de), ...(secao === 'pacientes' ? ['contratos'] : [])])];
+    const precisa = secao === 'agenda' ? ['pacientes', 'profissionais', 'servicos'] : [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de), ...(secao === 'pacientes' ? ['contratos'] : secao === 'financas' ? ['relatorios'] : [])])];
     const listas = await Promise.all(precisa.map(k => api('GET', '/' + k)));
     if (pedida !== secao || !usuario) return;
     precisa.forEach((k, i) => { dados[k] = listas[i]; });
@@ -332,9 +335,11 @@ const ACESSOS = { titulo: 'Acessos', um: 'acesso', extras: [{ id: 'permissao', r
   { id: 'senha', rotulo: 'Senha inicial', tipo: 'senha', largo: true, obrigatorio: true, medir: true, ajuda: 'A pessoa pode trocar depois de entrar' },
   { id: 'admin', rotulo: 'Pode gerenciar os acessos da equipe', tipo: 'caixa', largo: true },
 ] };
-const FINANCAS = { titulo: 'Finanças', ordem: 'vencimento', colunas: ['nome', 'descricao', 'vencimento', 'valor', 'situacao'], campos: [
-  { id: 'nome', rotulo: 'Paciente', tipo: 'texto' },
-  { id: 'descricao', rotulo: 'Serviço', tipo: 'texto' },
+const FINANCAS = { titulo: 'Finanças', ordem: 'vencimento', colunas: ['nome', 'descricao', 'forma', 'vencimento', 'valor', 'situacao'], campos: [
+  { id: 'nome', rotulo: 'Paciente', tipo: 'texto', grupo: true, semFiltro: true },
+  { id: 'descricao', rotulo: 'Serviço', tipo: 'texto', grupo: true },
+  { id: 'forma', rotulo: 'Forma', tipo: 'texto', grupo: true },
+  { id: 'meio', rotulo: 'Meio de pagamento', tipo: 'texto', grupo: true },
   { id: 'vencimento', rotulo: 'Vencimento', tipo: 'dia' },
   { id: 'valor', rotulo: 'Valor', tipo: 'dinheiro' },
   { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Atrasada', 'A vencer', 'Paga'] },
@@ -345,12 +350,110 @@ const colunasDe = d => [...(d.extras ?? []), ...d.campos];
 const PAGINAS = ['pacientes', 'profissionais', 'servicos']; // o nome abre uma página de edição
 const real = centavos => formatar('dinheiro', String(centavos));
 
-/** Mês, setas e totais no alto de Finanças. */
+/* ---------- Finanças: período, relatórios e gráficos ---------- */
+let financas = null, tudo = []; // o que está escolhido, e todas as cobranças já preparadas para filtrar
+const comecarFinancas = () => { financas = { periodo: 'mes', de: '', ate: '', grafico: 'barras', relatorio: '' }; };
+const periodoAtual = () => intervalo(financas, mes);
+function nomeDoPeriodo() {
+  const [de, ate] = periodoAtual();
+  if (financas.periodo === 'mes') return nomeDoMes(mes, { month: 'long', year: 'numeric' });
+  if (financas.periodo === 'ano') return mes.slice(0, 4);
+  return financas.periodo === 'livre' ? `${formatar('dia', de)} a ${formatar('dia', ate)}` : `${nomeDoMes(de.slice(0, 7), { month: 'short', year: 'numeric' })} a ${nomeDoMes(ate.slice(0, 7), { month: 'short', year: 'numeric' })}`;
+}
 function painelFinancas() {
-  const r = resumir(dados.financas, mes, hoje()), [a, m] = mes.split('-');
-  const nome = new Date(a, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-  return `<div class="mes"><button type="button" class="contorno" data-mes="-1" aria-label="Mês anterior">‹</button><h2 aria-live="polite">${nome}</h2><button type="button" class="contorno" data-mes="1" aria-label="Próximo mês">›</button></div>
-    <dl class="totais"><div><dt>Recebido no mês</dt><dd>${real(r.recebido)}</dd></div><div><dt>A receber no mês</dt><dd>${real(r.aReceber)}</dd></div><div class="${r.atrasado ? 'ruim' : ''}"><dt>Atrasado, de todos os meses</dt><dd>${real(r.atrasado)}</dd></div></dl>`;
+  const op = (o, atual) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === atual ? 'selected' : ''}>${t}</option>`).join('');
+  const chip = (t, attrs, r) => `<span class="relatorio"><button type="button" ${attrs} aria-pressed="${financas.relatorio === t}">${esc(t)}</button>${r ? `<button type="button" class="tirar" data-tirar-relatorio="${+r.id}" aria-label="Excluir o relatório ${esc(t)}">×</button>` : ''}</span>`;
+  return `<section class="relatorios" aria-label="Relatórios"><h2>Relatórios</h2><div>${PRONTOS.map((r, i) => chip(r.nome, `data-pronto="${i}"`)).join('')}${dados.relatorios.map(r => chip(r.nome, `data-relatorio="${+r.id}"`, r)).join('')}
+      <button type="button" class="contorno" data-acao="guardar-relatorio">Salvar filtros como relatório</button></div></section>
+    <div class="mes"><button type="button" class="contorno" data-mes="-1" aria-label="Período anterior">‹</button><h2 aria-live="polite">${nomeDoPeriodo()}</h2><button type="button" class="contorno" data-mes="1" aria-label="Próximo período">›</button>
+      <select id="periodo" aria-label="Período">${op(PERIODOS, financas.periodo)}</select>
+      ${financas.periodo === 'livre' ? `<label>De <input type="date" id="fin-de" value="${financas.de}"></label><label>até <input type="date" id="fin-ate" value="${financas.ate}"></label>` : ''}</div>`;
+}
+function painelGraficos() {
+  return `<dl class="totais" id="totais"></dl>
+    <div class="paineis"><section class="grafico"><div class="grafico-topo"><h2>Mês a mês</h2><div class="situacoes" role="group" aria-label="Tipo de gráfico">${Object.entries(GRAFICOS).map(([k, t]) => `<button type="button" data-grafico="${k}" aria-pressed="${financas.grafico === k}">${t}</button>`).join('')}</div></div>
+        <div id="legenda" class="legenda"></div><div id="grafico"></div><details><summary>Ver os números do gráfico</summary><div id="numeros" class="tabela"></div></details></section>
+      <section class="grafico"><h2 id="ranking-titulo"></h2><div id="ranking"></div></section></div>`;
+}
+/** Refaz totais e gráficos com os filtros de agora. A tabela, os totais e os gráficos mostram sempre as mesmas cobranças. */
+function atualizarFinancas(achados) {
+  const [de, ate] = periodoAtual(), dia = hoje(), p = somarPeriodo(achados.map(x => x.linha), de, ate, dia), umMes = financas.periodo === 'mes';
+  $('#totais').innerHTML = `<div><dt>Recebido no ${umMes ? 'mês' : 'período'}</dt><dd>${real(p.recebido)}</dd></div><div><dt>A receber no ${umMes ? 'mês' : 'período'}</dt><dd>${real(p.aReceber)}</dd></div><div class="${p.atrasado ? 'ruim' : ''}"><dt>${de <= dia && dia <= ate ? 'Atrasado, de todos os meses' : 'Atrasado no período'}</dt><dd>${real(p.atrasado)}</dd></div>`;
+  desenharGrafico();
+  const a = arrumacao(), c = FINANCAS.campos.find(x => x.id === (a.grupo || 'descricao'));
+  const grupos = agrupar(achados, c).map(g => ({ nome: g.nome, valor: g.itens.reduce((t, x) => t + Number(x.linha.valor), 0) })).sort((x, y) => y.valor - x.valor);
+  if (grupos.length > 7) grupos.splice(6, Infinity, { nome: `Outros ${grupos.length - 6}`, valor: grupos.slice(6).reduce((t, g) => t + g.valor, 0) });
+  $('#ranking-titulo').textContent = `Por ${c.rotulo.toLowerCase()}`;
+  $('#ranking').innerHTML = grupos.map(g => `<div class="ranking"><span>${esc(g.nome)}</span><b>${real(g.valor)}</b><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="${(g.valor / (grupos[0].valor || 1) * 100).toFixed(1)}" height="10"/></svg></div>`).join('') || '<p class="apoio">Nada neste período com esses filtros.</p>';
+}
+const DO_GRAFICO = {
+  barras: { legenda: [['recebido', 'Recebido'], ['vencer', 'A vencer'], ['atraso', 'Atrasado']], nota: 'O recebido conta no mês em que o dinheiro entrou. O que está em aberto, no mês em que vence.',
+    colunas: ['Recebido', 'A vencer', 'Atrasado', 'Total'], valores: m => [m.recebido, m.aVencer, m.atrasado, m.total] },
+  velas: { legenda: [['alta', 'Recebeu mais que no mês anterior'], ['queda', 'Recebeu menos'], ['pavio', 'Até onde iria se tudo do mês fosse pago']], nota: 'Cada vela vai do recebido no mês anterior até o recebido no mês.',
+    colunas: ['Mês anterior', 'Recebido', 'Se tudo fosse pago'], valores: m => [m.abre, m.fecha, m.topo] },
+};
+function desenharGrafico() {
+  const lugar = $('#grafico'), a = arrumacao();
+  if (!lugar) return;
+  const cobrancas = filtrarColunas(filtrar(tudo, busca, filtro), a.filtros).map(x => x.linha), meses = mesesDoGrafico(mes, hoje()), tipo = financas.grafico, g = DO_GRAFICO[tipo];
+  const serieAtual = tipo === 'velas' ? velas(cobrancas, meses, hoje()) : serie(cobrancas, meses, hoje()), [de, ate] = periodoAtual();
+  const escolhidos = new Set(meses.filter(m => m >= de.slice(0, 7) && m <= ate.slice(0, 7)));
+  const partes = m => g.colunas.map((t, i) => [t, real(g.valores(m)[i])]), titulo = m => nomeDoMes(m.mes, { month: 'long', year: 'numeric' });
+  $('#legenda').innerHTML = g.legenda.map(([k, t]) => `<span><i class="k-${k}"></i>${t}</span>`).join('') + `<p>${g.nota}</p>`;
+  lugar.innerHTML = desenharSvg(tipo, serieAtual, { largura: Math.max(280, Math.floor(lugar.clientWidth)), altura: innerWidth <= 640 ? 300 : 400, escolhidos, frase: m => esc(`${titulo(m)}. ${partes(m).map(p => p.join(': ')).join('. ')}. Ver este mês`) }) + '<div id="dica-grafico" hidden></div>';
+  $('#numeros').innerHTML = `<table><thead><tr><th scope="col">Mês</th>${g.colunas.map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${serieAtual.map(m => `<tr><td>${titulo(m)}</td>${partes(m).map(([t, v]) => `<td data-l="${t}">${v}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const mostrar = ev => {
+    const el = ev.target.closest('[data-ir-mes]'), dica = $('#dica-grafico');
+    dica.hidden = !el;
+    if (!el) return;
+    const m = serieAtual.find(x => x.mes === el.dataset.irMes);
+    dica.innerHTML = `<b>${titulo(m)}</b>${m.futuro ? '<span>Este mês ainda não começou</span>' : partes(m).map(([t, v]) => `<span>${t}<em>${v}</em></span>`).join('')}`;
+    const c = el.getBoundingClientRect(), l = lugar.getBoundingClientRect(), meio = c.left - l.left + c.width / 2;
+    dica.style.left = `${Math.max(0, Math.min(meio > l.width / 2 ? meio - dica.offsetWidth - c.width / 2 : meio + c.width / 2, l.width - dica.offsetWidth))}px`;
+  };
+  // A área é refeita a cada desenho, e os ouvintes ficam no que é refeito.
+  const area = lugar.firstChild;
+  area.addEventListener('pointerover', mostrar);
+  area.addEventListener('focusin', mostrar);
+  for (const t of ['pointerleave', 'focusout']) area.addEventListener(t, () => { $('#dica-grafico').hidden = true; });
+}
+let larguraAntes = innerWidth;
+addEventListener('resize', () => { if (usuario && secao === 'financas' && innerWidth !== larguraAntes) { larguraAntes = innerWidth; desenharGrafico(); } });
+
+function aplicarRelatorio({ nome, config: c }) {
+  Object.assign(financas, { periodo: c.periodo ?? 'mes', de: c.de ?? '', ate: c.ate ?? '', grafico: c.grafico ?? financas.grafico, relatorio: nome });
+  Object.assign(arrumacao(), { grupo: c.grupo ?? '', ordem: c.ordem ?? '', sentido: c.sentido ?? 1, filtros: { ...c.filtros } });
+  busca = c.busca ?? '';
+  filtro = c.situacao ?? '';
+  limite = PAGINA;
+  desenharSecao();
+}
+function guardarRelatorio() {
+  const { grupo, ordem, sentido, filtros } = arrumacao(), { periodo, de, ate, grafico, relatorio } = financas;
+  const config = { periodo, de, ate, grafico, busca, situacao: filtro, grupo, ordem, sentido, filtros };
+  formulario('Salvar relatório', 'Salvar', [{ id: 'nome', rotulo: 'Nome do relatório', tipo: 'texto', obrigatorio: true, largo: true, ajuda: 'Guarda o período, os filtros, o grupo e a ordem. Com o mesmo nome, substitui o anterior' }],
+    { nome: dados.relatorios.some(r => r.nome === relatorio) ? relatorio : '' }, async v => {
+      const salvo = await api('POST', '/relatorios', { nome: v.nome, config });
+      dados.relatorios = [...dados.relatorios.filter(r => r.id !== salvo.id), salvo].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+      financas.relatorio = salvo.nome;
+      if (secao === 'financas') desenharSecao();
+      avisar('Relatório salvo');
+    });
+}
+function excluirRelatorio(id) {
+  const r = dados.relatorios.find(x => x.id === id);
+  perguntar('Excluir relatório?', `<b>${esc(r.nome)}</b>. As cobranças não mudam.`, 'Excluir', async () => {
+    await api('DELETE', `/relatorios/${id}`);
+    dados.relatorios = dados.relatorios.filter(x => x.id !== id);
+    if (secao === 'financas') desenharSecao();
+    avisar('Relatório excluído');
+  });
+}
+function baixarPlanilha() {
+  const cols = FINANCAS.campos, linhas = arrumar().map(x => [...cols.map(c => x.textos[c.id]), formatar('dia', x.linha.pago_em)]);
+  const url = URL.createObjectURL(new Blob([planilha([...cols.map(c => c.rotulo), 'Recebido em'], linhas)], { type: 'text/csv' }));
+  Object.assign(document.createElement('a'), { href: url, download: `financas-${periodoAtual().join('-a-')}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** No paciente entram dados da matrícula dele, para ver, ordenar e agrupar. */
@@ -374,7 +477,7 @@ function ferramentas(d, campoFiltro, chips) {
   return `<div class="aba-linha"><button type="button" class="aba-filtros" data-acao="ferramentas" aria-expanded="${a.aberta}" aria-controls="ferramentas">Filtrar e organizar${usados ? ` <b>${usados}</b>` : ''}</button></div>
     <div id="ferramentas" class="ferramentas" ${a.aberta ? '' : 'hidden'}>${chips}
       <div class="ferramentas-campos">
-        ${agrupaveis.filter(c => c !== campoFiltro).map(c => { const vs = valoresDe(indice, c.id); return vs.length ? `<label>${c.rotulo}<select data-coluna="${c.id}">${op('', 'Tudo', a.filtros[c.id] ?? '')}${vs.map(v => op(v, v, a.filtros[c.id])).join('')}</select></label>` : ''; }).join('')}
+        ${agrupaveis.filter(c => c !== campoFiltro && !c.semFiltro).map(c => { const vs = valoresDe(secao === 'financas' ? tudo : indice, c.id); return vs.length ? `<label>${c.rotulo}<select data-coluna="${c.id}">${op('', 'Tudo', a.filtros[c.id] ?? '')}${vs.map(v => op(v, v, a.filtros[c.id])).join('')}</select></label>` : ''; }).join('')}
         <label>Agrupar por<select id="agrupar">${op('', 'Não agrupar', a.grupo)}${agrupaveis.map(c => op(c.id, c.rotulo, a.grupo)).join('')}</select></label>
         <label>Ordenar por<select id="ordenar">${op('', 'Padrão', a.ordem)}${cols.filter(c => !c.quando || c.id === 'valor').map(c => op(c.id, c.rotulo, a.ordem)).join('')}</select></label>
         <label>Ordem<select id="sentido">${op('1', sentidos[0], String(a.sentido))}${op('-1', sentidos[1], String(a.sentido))}</select></label>
@@ -385,19 +488,20 @@ function ferramentas(d, campoFiltro, chips) {
 function desenharSecao() {
   if (pagina) return desenharAoLado();
   const d = def(), campoFiltro = colunasDe(d).find(c => c.id === (d.filtro ?? 'situacao')), opcoes = campoFiltro?.opcoes;
-  const financas = secao === 'financas';
+  const naFinancas = secao === 'financas';
   soltarImagens();
-  indice = indexar(financas ? doMes(dados.financas, mes, hoje()) : COMPLETAR[secao] ? dados[secao].map(COMPLETAR[secao]) : dados[secao], colunasDe(d), dados, d.ordem);
+  if (naFinancas) { tudo = indexar(dados.financas, d.campos, dados, d.ordem); const no = new Set(doPeriodo(dados.financas, ...periodoAtual(), hoje())); indice = tudo.filter(x => no.has(x.linha)); }
+  else indice = indexar(COMPLETAR[secao] ? dados[secao].map(COMPLETAR[secao]) : dados[secao], colunasDe(d), dados, d.ordem);
   const quantos = opcoes && contar(indice, opcoes, campoFiltro.id);
   const chip = (valor, t, n) => `<button type="button" data-filtro="${valor}" aria-pressed="${filtro === valor}">${t} <b>${n}</b></button>`;
   $('#conteudo').innerHTML = `
-    <div class="topo"><h1>${d.titulo}</h1>${financas ? '' : `<button class="primario" data-acao="novo">Cadastrar ${d.um}</button>`}</div>
-    ${financas ? painelFinancas() : ''}${secao === 'usuarios' && usuario.codigo_equipe ? `<p class="convite">Código da clínica: <b>${esc(usuario.codigo_equipe)}</b> <span>Passe só para quem trabalha aqui. Quem usa o código ainda espera você liberar.</span></p>` : ''}
-    <div class="filtros" ${indice.length ? '' : 'hidden'}>
+    <div class="topo"><h1>${d.titulo}</h1>${naFinancas ? '<button type="button" class="contorno" data-acao="planilha">Baixar planilha</button>' : `<button class="primario" data-acao="novo">Cadastrar ${d.um}</button>`}</div>
+    ${naFinancas ? painelFinancas() : ''}${secao === 'usuarios' && usuario.codigo_equipe ? `<p class="convite">Código da clínica: <b>${esc(usuario.codigo_equipe)}</b> <span>Passe só para quem trabalha aqui. Quem usa o código ainda espera você liberar.</span></p>` : ''}
+    <div class="filtros" ${indice.length || naFinancas ? '' : 'hidden'}>
       <div class="busca-linha">
       <input id="busca" type="search" aria-label="Buscar" placeholder="Buscar por nome${colunasDe(d).some(c => c.tipo === 'telefone') ? ', telefone' : ''} ou outro dado"></div>
-      ${ferramentas(d, campoFiltro, opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', financas || d.feminino ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : '')}
-    </div>
+      ${ferramentas(d, campoFiltro, opcoes ? `<div class="situacoes" role="group" aria-label="Filtrar por ${campoFiltro.rotulo.toLowerCase()}">${chip('', naFinancas || d.feminino ? 'Todas' : 'Todos', indice.length)}${opcoes.map(s => chip(s, s, quantos[s])).join('')}</div>` : '')}
+    </div>${naFinancas ? painelGraficos() : ''}
     <p class="contagem" role="status"></p><div id="lista"></div>`;
   $('#busca').value = busca;
   desenharLista();
@@ -450,16 +554,22 @@ function acoes(l) {
   return (l.aprovado === false ? b('liberar', 'Liberar') : '') + (l.id === usuario.id ? '' : b('excluir', 'Excluir'));
 }
 
+/** As linhas da lista com a busca, os filtros e a ordem de agora. */
+function arrumar() {
+  const d = def(), a = arrumacao();
+  return ordenar(filtrarColunas(filtrar(indice, busca, filtro, d.filtro), a.filtros), colunasDe(d).find(c => c.id === (a.ordem || (a.sentido < 0 ? 'nome' : ''))), a.sentido);
+}
 function desenharLista() {
   const d = def(), cols = d.colunas.map(id => colunasDe(d).find(c => c.id === id));
   const rotulo = c => c.id === 'admin' ? 'Permissão' : c.rotulo;
+  const achados = arrumar();
+  if (secao === 'financas') atualizarFinancas(achados);
   if (!indice.length) {
     $('.contagem').textContent = '';
-    $('#lista').innerHTML = secao === 'financas' ? '<div class="vazio"><p>Nenhuma cobrança neste mês. As cobranças são criadas a partir das matrículas.</p></div>' : `<div class="vazio"><p>${d.feminino ? `Nenhuma ${d.um} cadastrada ainda. Cadastre a primeira` : `Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro`} para começar.</p></div>`;
+    $('#lista').innerHTML = secao === 'financas' ? '<div class="vazio"><p>Nenhuma cobrança neste período. As cobranças são criadas a partir das matrículas.</p></div>' : `<div class="vazio"><p>${d.feminino ? `Nenhuma ${d.um} cadastrada ainda. Cadastre a primeira` : `Nenhum ${d.um} cadastrado ainda. Cadastre o primeiro`} para começar.</p></div>`;
     return;
   }
   const a = arrumacao(), todas = colunasDe(d), porGrupo = todas.find(c => c.id === a.grupo);
-  const achados = ordenar(filtrarColunas(filtrar(indice, busca, filtro, d.filtro), a.filtros), todas.find(c => c.id === (a.ordem || (a.sentido < 0 ? 'nome' : ''))), a.sentido);
   $('.contagem').textContent = achados.length > limite
     ? `Mostrando ${limite} de ${achados.length} cadastros`
     : `${achados.length} ${achados.length === 1 ? 'cadastro' : 'cadastros'}`.replace(/cadastro/, secao === 'financas' ? 'cobrança' : 'cadastro');
@@ -488,6 +598,11 @@ $('#conteudo').addEventListener('input', ev => {
 $('#conteudo').addEventListener('change', ev => {
   const a = usuario && secao !== 'agenda' && !pagina && arrumacao(), v = ev.target.value;
   if (!a) return;
+  if (['periodo', 'fin-de', 'fin-ate'].includes(ev.target.id)) {
+    if (ev.target.id === 'periodo') { if (v === 'livre') [financas.de, financas.ate] = periodoAtual(); financas.periodo = v; } else if (v) financas[ev.target.id.slice(4)] = v;
+    limite = PAGINA;
+    return redesenhar(ev.target);
+  }
   if (ev.target.dataset.coluna) a.filtros[ev.target.dataset.coluna] = v;
   else if (ev.target.id === 'agrupar') a.grupo = v;
   else if (ev.target.id === 'ordenar') { a.ordem = v; a.sentido = 1; }
@@ -495,6 +610,9 @@ $('#conteudo').addEventListener('change', ev => {
   else return;
   limite = PAGINA;
   redesenhar(ev.target);
+});
+$('#conteudo').addEventListener('keydown', ev => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.dataset?.irMes) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
 });
 /** Desenha de novo sem perder o lugar de quem usa o teclado. */
 function redesenhar(alvo) {
@@ -510,10 +628,17 @@ $('#conteudo').addEventListener('click', ev => {
     a.ordem = id;
     return redesenhar(coluna);
   }
+  const g = ev.target.closest('[data-grafico], [data-ir-mes], [data-pronto], [data-relatorio], [data-tirar-relatorio]')?.dataset;
+  if (g?.grafico) { financas.grafico = g.grafico; document.querySelectorAll('[data-grafico]').forEach(e => e.setAttribute('aria-pressed', e.dataset.grafico === g.grafico)); return desenharGrafico(); }
+  if (g?.irMes) { mes = g.irMes; financas.periodo = 'mes'; limite = PAGINA; desenharSecao(); return $(`[data-ir-mes="${mes}"]`)?.focus({ preventScroll: true }); }
+  if (g?.pronto) return aplicarRelatorio(PRONTOS[g.pronto]);
+  if (g?.relatorio) return aplicarRelatorio(dados.relatorios.find(r => r.id === +g.relatorio));
+  if (g?.tirarRelatorio) return excluirRelatorio(+g.tirarRelatorio);
   const seta = ev.target.closest('[data-mes]');
   if (seta) {
-    mes = somarMeses(`${mes}-01`, +seta.dataset.mes).slice(0, 7);
-    filtro = '';
+    const pulo = { m3: 3, m6: 6, m12: 12, ano: 12 }[financas.periodo] ?? 1;
+    if (financas.periodo === 'livre') financas.periodo = 'mes';
+    mes = somarMeses(`${mes}-01`, +seta.dataset.mes * pulo).slice(0, 7);
     limite = PAGINA;
     desenharSecao();
     return $(`[data-mes="${seta.dataset.mes}"]`).focus();
@@ -534,7 +659,9 @@ $('#conteudo').addEventListener('click', ev => {
     $('#ferramentas').hidden = !a.aberta;
     b.setAttribute('aria-expanded', a.aberta);
   }
-  if (b.dataset.acao === 'limpar-filtros') { arrumacoes[secao] = { ...arrumacao(), grupo: '', ordem: '', sentido: 1, filtros: {} }; filtro = busca = ''; desenharSecao(); }
+  if (b.dataset.acao === 'guardar-relatorio') guardarRelatorio();
+  if (b.dataset.acao === 'planilha') baixarPlanilha();
+  if (b.dataset.acao === 'limpar-filtros') { if (secao === 'financas') comecarFinancas(); arrumacoes[secao] = { ...arrumacao(), grupo: '', ordem: '', sentido: 1, filtros: {} }; filtro = busca = ''; desenharSecao(); }
   if (b.dataset.acao === 'novo') abrirFicha();
   if (b.dataset.acao === 'editar') abrirFicha(linha);
   if (b.dataset.acao === 'excluir') confirmarExclusao(linha);

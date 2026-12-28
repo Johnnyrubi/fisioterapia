@@ -32,6 +32,9 @@
   --petala-2: #f0a6b8;
   --nervura: #fde9ee;
   --vertebra: #fffafb;
+  --g-recebido: #008a72; /* gráficos: três cores que daltônicos distinguem */
+  --g-vencer: #c98500;
+  --g-atraso: #c2274f;
 }
 /* Modo noturno: as mesmas cores, à noite */
 [data-tema=escuro] {
@@ -64,6 +67,9 @@
   --petala-2: #a55b75;
   --nervura: #c98198;
   --vertebra: #f9dbe3;
+  --g-recebido: #2fa89f;
+  --g-vencer: #c58a2b;
+  --g-atraso: #e2557b;
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
