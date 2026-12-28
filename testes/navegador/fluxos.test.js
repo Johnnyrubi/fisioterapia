@@ -1,6 +1,7 @@
 // Percorre as telas em um Chromium de verdade, com os cabeçalhos de segurança ligados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { criarServidor } from '../../scripts/servir.js';
@@ -80,6 +81,50 @@ caso('todas as tabelas têm a aba de filtros, com agrupar e ordenar', async pg =
     await pg.locator('#lista [data-ordem]').first().click();
     assert.equal(await pg.locator('#lista [aria-sort]').count(), 1, secao);
   }
+});
+caso('finanças: barras e velas, clique no mês, relatório pronto, salvo e excluído, e planilha', async pg => {
+  await entrar(pg);
+  await pg.click('#menu a[href="#financas"]');
+  await pg.waitForSelector('#grafico svg');
+  assert.equal(await pg.locator('[data-ir-mes]').count(), 12);
+  assert.ok(await pg.locator('.g-recebido').count() >= 9);
+  await pg.click('[data-grafico=velas]');
+  assert.ok(await pg.locator('.g-alta').count() >= 1 && await pg.locator('.g-queda').count() >= 1 && await pg.locator('.g-pavio').count() >= 1);
+  await pg.locator('[data-ir-mes]').nth(5).hover();
+  await pg.waitForSelector('#dica-grafico:has-text("Se tudo fosse pago")');
+  const mes = await pg.locator('[data-ir-mes]').nth(8).getAttribute('data-ir-mes');
+  await pg.locator('[data-ir-mes]').nth(8).focus();
+  await pg.keyboard.press('Enter');
+  assert.equal(await pg.getAttribute('.g-mes.escolhido', 'data-ir-mes'), mes);
+
+  await pg.click('[data-pronto="1"]');
+  assert.equal(await pg.inputValue('#periodo'), 'm12');
+  assert.ok(await pg.locator('.g-mes.escolhido').count() >= 9);
+  assert.match(await pg.innerText('.grupo'), /R\$/);
+  const total = await pg.innerText('#totais');
+  await filtros(pg);
+  await pg.selectOption('[data-coluna=meio]', 'Pix');
+  assert.notEqual(await pg.innerText('#totais'), total, 'os totais seguem os filtros');
+  const linhas = await pg.locator('#lista tbody tr:not(.grupo)').count();
+  await pg.click('[data-acao=guardar-relatorio]');
+  await pg.fill('#f-nome', '<i>Pix</i> do ano');
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('[data-relatorio][aria-pressed=true]');
+  await pg.click('[data-acao=limpar-filtros]');
+  assert.equal(await pg.inputValue('#periodo'), 'mes');
+  await pg.click('[data-relatorio]');
+  assert.equal(await pg.locator('#lista tbody tr:not(.grupo)').count(), linhas);
+  const [arquivo] = await Promise.all([pg.waitForEvent('download'), pg.click('[data-acao=planilha]')]);
+  const texto = readFileSync(await arquivo.path(), 'utf8');
+  assert.match(texto, /^\ufeff"Paciente";"Serviço"/);
+  assert.equal(texto.trim().split('\r\n').length, linhas + 1);
+  await pg.click('[data-tirar-relatorio]');
+  await pg.click('#confirma .primario');
+  await pg.waitForFunction(() => !document.querySelector('[data-relatorio]'));
+
+  await pg.selectOption('#periodo', 'livre');
+  await pg.fill('#fin-de', '2020-01-01'); await pg.fill('#fin-ate', '2020-02-01');
+  await pg.waitForSelector('#lista:has-text("Nenhuma cobrança")');
 });
 caso('página do paciente: edita, avisa antes de sair sem salvar e cria matrícula ao lado', async pg => {
   await entrar(pg);
