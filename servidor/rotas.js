@@ -73,7 +73,7 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
       if (await contas.confirmada(u.auth_id)) continue;
       if (u.email === v.email && u.recente) falha(429, 'Já enviamos um código para este e-mail. Espere um minuto para se cadastrar de novo');
       await contas.apagar(u.auth_id);
-      await sql('delete from clinicas c where id = $1::bigint and not liberada and not exists (select 1 from usuarios where clinica_id = c.id)', [u.clinica_id]);
+      await sql('delete from clinicas c where id = $1::bigint and not liberada and codigo_admin is null and not exists (select 1 from usuarios where clinica_id = c.id)', [u.clinica_id]);
     }
   }
   async function criarUsuario(v, clinica, { admin = false, aprovado = false, convite = '', clinicaNova = '', confirmada = false }) {
