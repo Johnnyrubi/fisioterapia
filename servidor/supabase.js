@@ -18,12 +18,23 @@ const contas = {
   async quem(token) {
     const r = await pedir('/auth/v1/user', { headers: { apikey: PUBLICA, Authorization: `Bearer ${token}` } });
     if (r.status >= 500) await exigir(r, 'contas');
-    return r.ok ? (await r.json()).id : null;
+    if (!r.ok) { await r.body?.cancel(); return null; }
+    const u = await r.json();
+    return u.email_confirmed_at ? u.id : null; // sem e-mail confirmado, não há acesso
   },
-  async criar(email, password) {
-    const r = await pedir('/auth/v1/admin/users', { method: 'POST', headers: mestre, json: { email, password, email_confirm: true } });
+  async criar(email, password, confirmada = true) {
+    const r = await pedir('/auth/v1/admin/users', { method: 'POST', headers: mestre, json: { email, password, email_confirm: confirmada } });
     if (r.status === 422) { const e = await r.json(); if (['email_exists', 'user_already_exists'].includes(e.error_code)) return null; throw new Error(`contas: ${e.error_code}`); }
     return (await (await exigir(r, 'contas')).json()).id;
+  },
+  async confirmada(id) { return !!(await (await exigir(await pedir(`/auth/v1/admin/users/${id}`, { headers: mestre }), 'contas')).json()).email_confirmed_at; },
+  /** Quem gera, envia e confere o código é o Supabase, com o SMTP configurado no painel. */
+  async enviarCodigo(email) {
+    const r = await pedir('/auth/v1/resend', { method: 'POST', headers: { apikey: PUBLICA }, json: { type: 'signup', email } });
+    if (r.ok) return void await r.body?.cancel();
+    console.error(`envio do código: ${r.status} ${(await r.text()).slice(0, 200)}`);
+    if (r.status === 429) throw Object.assign(new Error('Muitos cadastros agora. Espere alguns minutos e tente de novo'), { status: 429 });
+    throw Object.assign(new Error('Não conseguimos enviar o e-mail de confirmação. Tente de novo em instantes'), { status: 503 });
   },
   async apagar(id) { const r = await pedir(`/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: mestre }); if (r.status !== 404) await exigir(r, 'contas'); },
   async trocarSenha(id, password) { await exigir(await pedir(`/auth/v1/admin/users/${id}`, { method: 'PUT', headers: mestre, json: { password } }), 'contas'); },
