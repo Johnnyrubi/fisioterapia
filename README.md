@@ -31,6 +31,7 @@ Precisa do Node 22 ou mais novo.
 - Endereço do Supabase e chave pública: `public/conexao.js`.
 - Campos dos cadastros: `public/cadastros.js`. Uma mudança aqui pede também uma coluna nova no banco e publicar a função de novo.
 - Agenda: contas em `public/agenda.js`, tela em `public/agenda-tela.js`. Uma mudança no primeiro pede também publicar a função de novo.
+- Relatórios: contas em `public/relatorios.js`, gráficos em `public/graficos.js`. Uma mudança no primeiro pede também publicar a função de novo.
 - Regras de negócio: [REGRAS.md](REGRAS.md). Segurança: [SEGURANCA.md](SEGURANCA.md).
 
 ## Publicar

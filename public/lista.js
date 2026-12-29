@@ -34,3 +34,29 @@ export function contar(indice, opcoes, campo = 'situacao') {
   for (const { linha } of indice) if (Object.hasOwn(n, linha[campo])) n[linha[campo]]++;
   return n;
 }
+
+/** Ordena por uma coluna. sentido 1 é A a Z ou menor primeiro. O que está vazio fica sempre no fim. */
+export function ordenar(indice, c, sentido = 1) {
+  if (!c) return indice;
+  const numero = c.tipo === 'dinheiro', data = c.tipo === 'data' || c.tipo === 'dia';
+  const valor = x => numero || data ? x.linha[c.id] ?? '' : x.textos[c.id] ?? '';
+  return [...indice].sort((a, b) => {
+    const va = valor(a), vb = valor(b);
+    if (!va || !vb) return !va - !vb;
+    return sentido * (numero ? va - vb : data ? (va < vb ? -1 : va > vb ? 1 : 0) : colador.compare(va, vb));
+  });
+}
+/** Separa em grupos, na ordem das opções do campo ou de A a Z: [{ nome, itens }]. */
+export function agrupar(indice, c) {
+  const posicao = n => { const i = c.opcoes?.indexOf(n) ?? -1; return i < 0 ? Infinity : i; };
+  return [...Map.groupBy(indice, x => x.textos[c.id] || '')]
+    .sort(([a], [b]) => !a - !b || (posicao(a) === posicao(b) ? 0 : posicao(a) - posicao(b)) || colador.compare(a, b) || 0)
+    .map(([nome, itens]) => ({ nome: nome || `Sem ${c.rotulo.toLowerCase()}`, itens }));
+}
+/** Valores que aparecem em uma coluna, para o filtro oferecer só o que existe. */
+export const valoresDe = (indice, id) => [...new Set(indice.map(x => x.textos[id]).filter(Boolean))].sort(colador.compare);
+/** Filtros por coluna: { coluna: texto escolhido }. */
+export const filtrarColunas = (indice, filtros) => {
+  const ativos = Object.entries(filtros).filter(([, v]) => v);
+  return ativos.length ? indice.filter(x => ativos.every(([id, v]) => x.textos[id] === v)) : indice;
+};

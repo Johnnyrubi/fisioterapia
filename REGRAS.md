@@ -55,6 +55,14 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em matrículas, cobr
 - "Recebido no mês" conta pela data em que o dinheiro entrou, não pelo vencimento. (adotado)
 - Valores são guardados em centavos, como número inteiro.
 
+### Relatórios e gráficos
+
+- Totais, gráfico, ranking e tabela mostram as mesmas cobranças: as do período, com os filtros escolhidos. O gráfico mês a mês mostra sempre 12 meses. (adotado)
+- No gráfico, cada cobrança conta uma vez: a paga, no mês em que o dinheiro entrou; a aberta, no mês em que vence. (adotado)
+- Vela: vai do recebido no mês anterior até o recebido no mês. O pavio sobe até o que entraria se tudo do mês fosse pago. (adotado)
+- O relatório guarda as escolhas, não os resultados. Os períodos em meses andam junto com o mês em que a pessoa está. (adotado)
+- Relatórios são da clínica toda, só para a administração, até 50. Salvar com o mesmo nome substitui. (adotado)
+
 ## Documentos
 
 - Cada documento pertence a um paciente e é de fotos ou de texto. (decidido)
@@ -102,6 +110,7 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em matrículas, cobr
 
 - `public/cadastros.js`: campos e validação.
 - `public/agenda.js`: horários, períodos, clone e conflitos da agenda.
+- `public/relatorios.js`: períodos, gráficos e relatórios de finanças.
 - `public/financas.js`: renovação, vencimentos e totais.
 - `servidor/rotas.js`: permissões e regras de gravação no servidor.
 - `public/api.js`: a mesma coisa, simulada, para a demonstração.
