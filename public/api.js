@@ -4,6 +4,7 @@ import { PLANOS, PLANO_INICIAL } from './planos.js';
 import { CADASTROS, CAMPOS_CONTA, validar, validarCampos, validarUsuario, erroSenha, CAMPOS_RECEBER, lerDinheiro } from './cadastros.js';
 import { MAX_FOTOS } from './fotos.js';
 import { hoje, somarDias, somarMeses, formas, fimDe, situacaoContrato, situacaoCobranca, pagamentoDe, renovarSozinho, MESES } from './financas.js';
+import { MAX_ALUNOS, comecoDaSemana, validarSessao } from './agenda.js';
 
 export const demonstracao = {
   email: 'demo@exemplo.com', senha: 'demonstracao',
@@ -97,6 +98,15 @@ function verCobranca(k) {
   pagar(novo('15', '33', 'Avulso', '11000', somarDias(d, -1)), 1, 'Dinheiro');
 }
 
+banco.agenda = [];
+{ // Uma semana de exemplo, sempre a atual
+  const seg = somarDias(comecoDaSemana(hoje()), 1);
+  const nova = (dia, inicio, fim, servico_id, pacientes, profissional_id = '1', nome = '') => banco.agenda.push({ id: ++proximo, dia: somarDias(seg, dia), inicio, fim, nome, observacoes: '', servico_id, profissional_id, pacientes });
+  nova(0, '08:00', '09:00', '34', '13'); nova(0, '09:30', '10:30', '35', '12', '2');
+  nova(1, '08:00', '09:00', '34', '11'); nova(1, '08:30', '09:30', '35', '12', '2'); nova(1, '14:00', '15:30', '31', '14');
+  nova(2, '08:00', '09:00', '34', '13'); nova(2, '10:00', '11:00', '33', '11,13', '1', 'Aula de coluna');
+  nova(3, '08:00', '09:00', '34', '11'); nova(4, '09:30', '10:30', '35', '12', '2');
+}
 const falha = (status, m, erros) => { throw Object.assign(new Error(m), { status, erros }); };
 const conferir = erros => { if (Object.keys(erros).length) falha(422, 'Confira os campos destacados', erros); };
 
@@ -231,6 +241,25 @@ export async function api(metodo, rota, corpo = {}) {
     banco.documentos.push(novo);
     return resumoDoc(novo);
   }
+  if (nome === 'agenda') {
+    if (metodo === 'GET') return banco.agenda.filter(s => s.dia >= id && s.dia <= acao).map(s => ({ ...s }));
+    const s = banco.agenda.find(x => x.id === +id);
+    if (id && !s) falha(404, 'Esta sessão não existe mais');
+    if (metodo === 'DELETE') { banco.agenda = banco.agenda.filter(x => x !== s); return {}; }
+    if (acao === 'alunos') {
+      const p = String(corpo.paciente_id), ids = s.pacientes ? s.pacientes.split(',') : [];
+      if (!banco.pacientes.some(x => String(x.id) === p)) falha(422, 'Escolha um aluno da lista');
+      if (!ids.includes(p) && ids.length >= MAX_ALUNOS) falha(409, `Esta sessão já tem ${MAX_ALUNOS} alunos`);
+      s.pacientes = [...new Set([...ids, p])].sort((a, b) => a - b).join(',');
+      return { ...s };
+    }
+    const { valores, erros } = validarSessao(corpo, acao === 'horario');
+    conferir(erros);
+    if (s) return { ...Object.assign(s, valores) };
+    const nova = { id: ++proximo, ...valores };
+    banco.agenda.push(nova);
+    return { ...nova };
+  }
   if (nome === 'financas') {
     if (!atual.admin) falha(403, 'Só a administração vê as finanças');
     atualizarCobrancas();
@@ -257,8 +286,12 @@ export async function api(metodo, rota, corpo = {}) {
     if (nome === 'usuarios') delete senhas[id];
     if (nome === 'pacientes' && contratos.some(c => c.paciente_id === id)) falha(409, 'Este paciente tem matrículas. Para manter o histórico financeiro, mude a situação dele para Alta');
     if (nome === 'pacientes' && banco.documentos.some(d => d.paciente_id === id)) falha(409, 'Este paciente tem documentos guardados. Mude a situação dele para Alta');
+    const naAgenda = (campo, x) => banco.agenda.some(s => s[campo].split(',').includes(x));
+    if (nome === 'pacientes' && naAgenda('pacientes', id)) falha(409, 'Este paciente está em sessões da agenda. Mude a situação dele para Alta');
+    if (nome === 'servicos' && naAgenda('servico_id', id)) falha(409, 'Este serviço está em sessões da agenda. Mude a situação dele para Inativo');
     if (nome === 'servicos' && contratos.some(c => c.servico_id === id)) falha(409, 'Este serviço tem matrículas. Mude a situação dele para Inativo');
     banco[nome] = lista.filter(l => l.id !== +id);
+    if (nome === 'profissionais') banco.agenda.forEach(s => { if (s.profissional_id === id) s.profissional_id = ''; });
     if (nome === 'profissionais') banco.pacientes.forEach(x => { if (x.profissional_id === id) x.profissional_id = ''; });
     return {};
   }

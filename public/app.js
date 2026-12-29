@@ -6,6 +6,8 @@ import { criarColuna } from './coluna.js';
 import { indexar, filtrar, contar, simples } from './lista.js';
 import { hoje, formas, PRECO, MESES, doMes, resumir, somarMeses } from './financas.js';
 import { preparar, MAX_FOTOS } from './fotos.js';
+import { criarAgenda } from './agenda-tela.js';
+import { CAMPOS_SESSAO } from './agenda.js';
 import { criarVigia } from './inatividade.js';
 
 const $ = s => document.querySelector(s);
@@ -123,6 +125,7 @@ function limparLogin() {
 
 function mostrarLogin(cadastro = false, mensagem = '') {
   usuario = null;
+  agenda.limpar();
   indice = [];
   soltarImagens();
   vigia.parar();
@@ -269,7 +272,7 @@ async function abrirSistema(u) {
   vigia.iniciar();
   mostrarQuem();
   $('#sistema [data-ramo]').textContent = u.clinica || CLINICA.ramo;
-  const itens = Object.entries(CADASTROS).map(([k, c]) => [k, c.titulo]);
+  const itens = [['agenda', 'Agenda'], ...Object.entries(CADASTROS).map(([k, c]) => [k, c.titulo])];
   if (u.admin) itens.push(['financas', 'Finanças'], ['usuarios', 'Acessos']);
   mes = hoje().slice(0, 7);
   $('#menu').innerHTML = itens.map(([k, t]) => `<a href="#${k}">${t}</a>`).join('');
@@ -279,18 +282,20 @@ async function abrirSistema(u) {
 async function navegar() {
   if (!usuario) return;
   const h = location.hash.slice(1);
-  secao = Object.hasOwn(CADASTROS, h) || (Object.hasOwn(RESTRITAS, h) && usuario.admin) ? h : 'pacientes';
+  secao = h === 'agenda' || Object.hasOwn(CADASTROS, h) || (Object.hasOwn(RESTRITAS, h) && usuario.admin) ? h : 'pacientes';
   busca = buscaInicial;
   buscaInicial = filtro = '';
   limite = PAGINA;
   document.querySelectorAll('#menu a').forEach(a =>
     a.hash === '#' + secao ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const pedida = secao;
+  $('#conteudo').classList.toggle('larga', secao === 'agenda');
   try {
-    const precisa = [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de), ...(secao === 'pacientes' ? ['contratos'] : [])])];
+    const precisa = secao === 'agenda' ? ['pacientes', 'profissionais', 'servicos'] : [...new Set([secao, ...(CADASTROS[secao]?.campos ?? []).filter(c => c.tipo === 'ref').map(c => c.de), ...(secao === 'pacientes' ? ['contratos'] : [])])];
     const listas = await Promise.all(precisa.map(k => api('GET', '/' + k)));
     if (pedida !== secao || !usuario) return;
     precisa.forEach((k, i) => { dados[k] = listas[i]; });
+    if (secao === 'agenda') { soltarImagens(); return await agenda.abrir($('#conteudo')); }
     desenharSecao();
   } catch (e) {
     if (e.status === 401) return sessaoTerminou(e);
@@ -459,13 +464,18 @@ function campo(c, v = '') {
   if (c.tipo === 'caixa') return `<div class="caixa largo"><label for="${id}"><input type="checkbox" value="1" ${attrs} ${v ? 'checked' : ''}>${c.rotulo}</label></div>`;
   if (c.tipo === 'dias') return `<div class="largo" data-campo="${c.id}"><fieldset class="opcoes dias"><legend>${c.rotulo}</legend>${DIAS.map(d =>
     `<label><input type="checkbox" data-dia="${d}" ${String(v).split(',').includes(d) ? 'checked' : ''}>${d}</label>`).join('')}</fieldset><input type="hidden" ${attrs} value="${esc(v)}">${ajuda}</div>`;
+  if (c.tipo === 'refs') {
+    const ids = String(v).split(','), tem = x => ids.includes(String(x.id));
+    return `<div class="largo" data-campo="${c.id}"><fieldset><legend>${c.rotulo} <small>(opcional)</small></legend><input type="search" data-filtrar aria-label="Buscar em ${c.rotulo.toLowerCase()}" placeholder="Buscar">
+      <div class="escolhas">${[...dados[c.de]].sort((a, b) => tem(b) - tem(a) || a.nome.localeCompare(b.nome, 'pt-BR')).map(x => `<label><input type="checkbox" data-ref="${+x.id}" ${tem(x) ? 'checked' : ''}><span>${esc(x.nome)}</span></label>`).join('') || '<p class="dica">Nenhum cadastro ainda.</p>'}</div></fieldset><input type="hidden" ${attrs} value="${esc(v)}"></div>`;
+  }
   if (c.tipo === 'fotos') corpo = `<input type="file" ${attrs} accept="image/jpeg,image/png,image/webp" multiple>`;
   else if (c.tipo === 'area') corpo = `<textarea ${attrs} maxlength="${c.max ?? 4000}" ${c.max ? 'rows="10"' : ''}>${esc(v)}</textarea>`;
   else if (c.tipo === 'opcao') corpo = `<select ${attrs}>${c.opcoes.map(o => op(o, o)).join('')}</select>`;
-  else if (c.tipo === 'ref') corpo = `<select ${attrs}>${op('', c.obrigatorio ? 'Escolha' : 'Definir depois')}${dados[c.de].filter(x => x.situacao !== 'Inativo').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => op(x.id, x.nome)).join('')}</select>`;
+  else if (c.tipo === 'ref') corpo = `<select ${attrs}>${op('', c.obrigatorio ? 'Escolha' : 'Definir depois')}${dados[c.de].filter(x => x.situacao !== 'Inativo' || String(x.id) === String(v)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(x => op(x.id, x.nome)).join('')}</select>`;
   else if (c.tipo === 'senha') corpo = `<div class="senha"><input type="password" ${attrs} autocomplete="${c.auto ?? 'new-password'}" ${c.medir ? 'data-medir' : ''}><button type="button" class="ver" aria-controls="${id}">Mostrar</button></div>`;
   else {
-    const tipo = { data: 'date', dia: 'date', email: 'email', telefone: 'tel' }[c.tipo] ?? 'text';
+    const tipo = { data: 'date', dia: 'date', hora: 'time', email: 'email', telefone: 'tel' }[c.tipo] ?? 'text';
     corpo = `<input type="${tipo}" ${attrs} ${{ cpf: 'inputmode="numeric"', dinheiro: 'inputmode="decimal" placeholder="R$ 0,00"' }[c.tipo] ?? ''} maxlength="200" autocomplete="off" value="${esc(c.tipo === 'dia' ? v : formatar(c.tipo, v))}">`;
   }
   return `<div class="${c.largo ? 'largo' : ''}" data-campo="${c.id}">${rot}${corpo}${ajuda}</div>`;
@@ -486,7 +496,12 @@ function formulario(titulo, botao, campos, valores, acao, aoMudar) {
   };
   aoMudar?.(form);
   ajustar();
+  form.addEventListener('input', ev => {
+    if (!('filtrar' in ev.target.dataset)) return;
+    for (const l of ev.target.parentNode.querySelectorAll('.escolhas label')) l.hidden = !simples(l.textContent).includes(simples(ev.target.value).trim());
+  });
   form.addEventListener('change', ev => {
+    if (ev.target.dataset.ref) form.elements.pacientes.value = [...form.querySelectorAll('[data-ref]:checked')].map(x => x.dataset.ref).join(',');
     if (ev.target.dataset.dia) {
       form.elements.dias.value = [...form.querySelectorAll('[data-dia]:checked')].map(x => x.dataset.dia).join(',');
       limparErro(form.elements.dias);
@@ -508,6 +523,20 @@ function abrirFicha(linha) {
     if (secao === onde) desenharSecao();
     avisar(linha ? 'Alterações salvas' : `${d.um[0].toUpperCase() + d.um.slice(1)} cadastrado`);
   });
+}
+
+/* ---------- Agenda ---------- */
+const agenda = criarAgenda({ esc, api, dados, avisar, perguntar, abrirFicha: abrirSessao, aoFalhar: e => e.status === 401 ? sessaoTerminou(e) : avisar(e.message) });
+function abrirSessao(s) {
+  formulario(s.id ? 'Editar sessão' : 'Nova sessão', s.id ? 'Salvar alterações' : 'Criar sessão', CAMPOS_SESSAO, s, async v => {
+    const salva = await api(s.id ? 'PUT' : 'POST', `/agenda${s.id ? '/' + s.id : ''}`, v);
+    if (secao === 'agenda') agenda.receber(salva);
+    avisar(s.id ? 'Alterações salvas' : 'Sessão criada');
+  });
+  if (!s.id) return;
+  // As mesmas ações do botão direito, para quem usa toque ou teclado.
+  const botao = (t, acao) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: t }); b.onclick = () => { $('#ficha').close(); acao(s); }; return b; };
+  $('#ficha .rodape').prepend(botao('Clonar', agenda.clonar), botao('Excluir', agenda.excluir));
 }
 
 /* ---------- Contratos e cobranças ---------- */

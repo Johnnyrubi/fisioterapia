@@ -92,6 +92,14 @@ test('do primeiro acesso à foto do paciente, com os dados guardados de verdade'
   await pg.waitForFunction(() => document.querySelector('#ver img')?.naturalWidth === 800);
   await pg.click('#ver [data-fechar]');
 
+  await pg.click('#menu a[href="#agenda"]');
+  await pg.click('[data-ag=nova]');
+  await pg.check('#ficha label:has-text("Ana Lima") input');
+  await pg.click('#ficha .primario');
+  await pg.waitForSelector('.ag-sessao:has-text("Ana Lima")');
+  await pg.reload(); // guardada de verdade
+  await pg.waitForSelector('.ag-sessao:has-text("Ana Lima")');
+
   await pg.click('#menu a[href="#usuarios"]');
   assert.match(await pg.innerText('.convite'), new RegExp((await m.sql('select codigo_equipe from clinicas'))[0].codigo_equipe));
   await pg.click('#sair');

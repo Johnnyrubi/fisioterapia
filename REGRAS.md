@@ -63,6 +63,16 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em matrículas, cobr
 - Fica registrado quem guardou e quando. O texto pode ser corrigido, e a data da última alteração aparece. As fotos não são trocadas. (adotado)
 - Paciente com documentos não pode ser apagado. (adotado)
 
+## Agenda
+
+- Cada sessão tem dia, começo e fim no mesmo dia, e pode ter serviço, fisioterapeuta e alunos. No banco se chama `sessoes`. (adotado)
+- Uma sessão da agenda aceita de nenhum a 30 alunos. O serviço "Sessão" continua individual na cobrança. (adotado)
+- Arrastar anda de 15 em 15 minutos, e a sessão nova dura 1 hora. Na ficha, vale qualquer minuto. (adotado)
+- O mesmo aluno em duas sessões no mesmo horário é permitido, mas o sistema avisa. (adotado)
+- O clone leva os alunos junto e começa quando a original termina. (adotado)
+- A agenda não cria cobrança nem matrícula, e as sessões de um plano não são marcadas sozinhas. (adotado)
+- Paciente ou serviço com sessão na agenda não pode ser apagado. (adotado)
+
 ## Entrada de clínicas
 
 - Qualquer clínica pode se cadastrar pelo site, mas só entra depois de liberada. (adotado)
@@ -91,6 +101,7 @@ O que já foi decidido sobre o sistema. Leia antes de mexer em matrículas, cobr
 ## Onde está no código
 
 - `public/cadastros.js`: campos e validação.
+- `public/agenda.js`: horários, períodos, clone e conflitos da agenda.
 - `public/financas.js`: renovação, vencimentos e totais.
 - `servidor/rotas.js`: permissões e regras de gravação no servidor.
 - `public/api.js`: a mesma coisa, simulada, para a demonstração.

@@ -2,6 +2,7 @@
 // Por isso os testes rodam estas mesmas regras em um Postgres local.
 import { CADASTROS, CAMPOS_CONTA, CAMPOS_RECEBER, erroSenha, lerDinheiro, validar, validarCampos, validarUsuario } from '../public/cadastros.js';
 import { fimDe, formas, MESES, pagamentoDe, renovarSozinho, situacaoCobranca, situacaoContrato, somarMeses } from '../public/financas.js';
+import { MAX_ALUNOS, horario, minutos, validarSessao } from '../public/agenda.js';
 import { PLANO_INICIAL, PLANOS } from '../public/planos.js';
 import { limparJpeg } from './jpeg.js';
 
@@ -24,6 +25,9 @@ const camposDe = nome => CADASTROS[nome].campos.filter(c => c.tipo !== 'fotos');
 const DATA = c => `coalesce(to_char(${c}, 'YYYY-MM-DD'), '') as ${c}`;
 const HORA = c => `coalesce(to_char(${c} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') as ${c}`;
 const USUARIO = `id, auth_id, clinica_id, nome, email, telefone, ${DATA('nascimento')}, funcao, crefito, plano, admin, aprovado, ${HORA('criado_em')}`;
+const SESSAO = `id, ${DATA('dia')}, inicio, fim, nome, observacoes, coalesce(servico_id::text, '') as servico_id, coalesce(profissional_id::text, '') as profissional_id,
+  coalesce((select string_agg(p.paciente_id::text, ',' order by p.paciente_id) from sessao_pacientes p where p.clinica_id = sessoes.clinica_id and p.sessao_id = sessoes.id), '') as pacientes`;
+const mostrarSessao = s => ({ ...linha(s), inicio: horario(s.inicio), fim: horario(s.fim) });
 const CONTRATO = `id, paciente_id::text, servico_id::text, servico, frequencia, renovacao, forma, valor::text, dias, ${DATA('inicio')}, ${DATA('base')}, periodos, ${DATA('cancelado_em')}`;
 const COBRANCA = `id, contrato_id, valor::text, ${DATA('vencimento')}, ${DATA('pago_em')}, meio`;
 const DOCUMENTO = `id, paciente_id::text, tipo, categoria, nome, ${DATA('data')}, autor, ${HORA('criado_em')}, ${HORA('alterado_em')}`;
@@ -117,6 +121,14 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
     return {};
   }
 
+  /* ---------- Agenda ---------- */
+  const intervalo = /^\/agenda\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/.exec(rota);
+  if (intervalo && metodo === 'GET') {
+    const [, de, ate] = intervalo;
+    if ([de, ate].some(d => Number.isNaN(Date.parse(d)) || new Date(d).toISOString().slice(0, 10) !== d) || de > ate || (Date.parse(ate) - Date.parse(de)) / 864e5 > 370) falha(422, 'Escolha um período de até um ano');
+    return (await sql(`select ${SESSAO} from sessoes where clinica_id = $1::bigint and dia between $2::date and $3::date order by dia, inicio, id`, [clinica, de, ate])).map(mostrarSessao);
+  }
+
   const partes = /^\/([a-z]+)(?:\/(\d{1,15})(?:\/([a-z]+))?)?$/.exec(rota);
   if (!partes) falha(404, 'Endereço não encontrado');
   const [, nome, id, acao] = partes;
@@ -146,6 +158,54 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
       return {};
     }
     falha(405, 'Cada pessoa altera os próprios dados em Minha conta');
+  }
+
+  if (nome === 'agenda') {
+    const ver = async s => mostrarSessao(await um(`select ${SESSAO} from sessoes where id = $1::bigint and clinica_id = $2::bigint`, [s, clinica]));
+    const daClinica = async (tabela, x) => /^\d{1,15}$/.test(x) && !!await um(`select 1 as ha from ${tabela} where id = $1::bigint and clinica_id = $2::bigint`, [x, clinica]);
+    if (id && !await daClinica('sessoes', id)) falha(404, 'Esta sessão não existe mais');
+    if (metodo === 'DELETE' && id && !acao) {
+      await tx(async q => { await q('delete from sessoes where id = $1::bigint and clinica_id = $2::bigint', [id, clinica]); await registrar(q, 'excluiu', nome, id); });
+      return {};
+    }
+    // Arrastar muda só o horário, e soltar um aluno muda só os alunos: duas pessoas na agenda não desfazem o trabalho uma da outra.
+    if (metodo === 'PUT' && acao === 'horario') {
+      const { valores: v, erros } = validarSessao(corpo, true);
+      conferir(erros);
+      await tx(async q => {
+        await q('update sessoes set dia = $1::date, inicio = $2::int, fim = $3::int where id = $4::bigint and clinica_id = $5::bigint', [v.dia, minutos(v.inicio), minutos(v.fim), id, clinica]);
+        await registrar(q, 'mudou o horário', nome, id);
+      });
+      return ver(id);
+    }
+    if (metodo === 'POST' && acao === 'alunos') {
+      const p = String(corpo.paciente_id ?? '');
+      if (!await daClinica('pacientes', p)) falha(422, 'Escolha um aluno da lista');
+      await tx(async q => {
+        await q('select 1 from sessoes where id = $1::bigint and clinica_id = $2::bigint for update', [id, clinica]);
+        if (Number((await q('select count(*) as n from sessao_pacientes where sessao_id = $1::bigint and clinica_id = $2::bigint and paciente_id <> $3::bigint', [id, clinica, p]))[0].n) >= MAX_ALUNOS) falha(409, `Esta sessão já tem ${MAX_ALUNOS} alunos`);
+        await q('insert into sessao_pacientes (clinica_id, sessao_id, paciente_id) values ($1::bigint, $2::bigint, $3::bigint) on conflict do nothing', [clinica, id, p]);
+        await registrar(q, 'incluiu um aluno', nome, id);
+      });
+      return ver(id);
+    }
+    if (acao || metodo !== (id ? 'PUT' : 'POST')) falha(405, 'Ação não permitida');
+    const { valores: v, erros } = validarSessao(corpo);
+    if (v.servico_id && !erros.servico_id && !await daClinica('servicos', v.servico_id)) erros.servico_id = 'Escolha um serviço da lista';
+    if (v.profissional_id && !erros.profissional_id && !await daClinica('profissionais', v.profissional_id)) erros.profissional_id = 'Escolha uma opção da lista';
+    if (v.pacientes && !erros.pacientes && Number((await um("select count(*) as n from pacientes where clinica_id = $1::bigint and id = any(string_to_array($2::text, ',')::bigint[])", [clinica, v.pacientes])).n) !== v.pacientes.split(',').length) erros.pacientes = 'Escolha os alunos da lista';
+    conferir(erros);
+    const dados = [v.dia, minutos(v.inicio), minutos(v.fim), v.nome, v.observacoes, v.servico_id, v.profissional_id, clinica];
+    const salva = await tx(async q => {
+      const [s] = id
+        ? await q("update sessoes set dia = $1::date, inicio = $2::int, fim = $3::int, nome = $4, observacoes = $5, servico_id = nullif($6::text, '')::bigint, profissional_id = nullif($7::text, '')::bigint where clinica_id = $8::bigint and id = $9::bigint returning id", [...dados, id])
+        : await q("insert into sessoes (dia, inicio, fim, nome, observacoes, servico_id, profissional_id, clinica_id) values ($1::date, $2::int, $3::int, $4, $5, nullif($6::text, '')::bigint, nullif($7::text, '')::bigint, $8::bigint) returning id", dados);
+      await q('delete from sessao_pacientes where sessao_id = $1::bigint and clinica_id = $2::bigint', [s.id, clinica]);
+      if (v.pacientes) await q("insert into sessao_pacientes (clinica_id, sessao_id, paciente_id) select $1::bigint, $2::bigint, unnest(string_to_array($3::text, ',')::bigint[])", [clinica, s.id, v.pacientes]);
+      await registrar(q, id ? 'alterou' : 'cadastrou', nome, s.id);
+      return s.id;
+    });
+    return ver(salva);
   }
 
   /* ---------- Contratos e cobranças ---------- */
@@ -315,6 +375,8 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
     const ha = (t, col) => um(`select 1 as ha from ${t} where ${col} = $1::bigint and clinica_id = $2::bigint limit 1`, [id, clinica]);
     if (nome === 'pacientes' && await ha('contratos', 'paciente_id')) falha(409, 'Este paciente tem matrículas. Para manter o histórico financeiro, mude a situação dele para Alta');
     if (nome === 'pacientes' && await ha('documentos', 'paciente_id')) falha(409, 'Este paciente tem documentos guardados. Mude a situação dele para Alta');
+    if (nome === 'pacientes' && await ha('sessao_pacientes', 'paciente_id')) falha(409, 'Este paciente está em sessões da agenda. Mude a situação dele para Alta');
+    if (nome === 'servicos' && await ha('sessoes', 'servico_id')) falha(409, 'Este serviço está em sessões da agenda. Mude a situação dele para Inativo');
     if (nome === 'servicos' && await ha('contratos', 'servico_id')) falha(409, 'Este serviço tem matrículas. Mude a situação dele para Inativo');
     await tx(async q => { await q(`delete from ${nome} where id = $1::bigint and clinica_id = $2::bigint`, [id, clinica]); await registrar(q, 'excluiu', nome, id); });
     return {};
