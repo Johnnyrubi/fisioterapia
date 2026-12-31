@@ -185,4 +185,23 @@ test('minha conta: dados, senha e a última administração não some', async ()
   await assert.rejects(api('DELETE', '/conta', { senha: 'x' }), erro('senha'));
   await assert.rejects(api('DELETE', '/conta', { senha: 'Outra#Frase-55' }), st(409));
 });
+test('relatórios: guarda, atualiza pelo nome, exclui; só a administração e só a própria clínica', async () => {
+  const { m, api, codigo_equipe } = await comAdmin();
+  const a = await api('POST', '/relatorios', { nome: 'Pix', config: { periodo: 'm3', filtros: { meio: 'Pix' }, lixo: 1 } });
+  assert.deepEqual([a.config.periodo, a.config.filtros, 'lixo' in a.config], ['m3', { meio: 'Pix' }, false]);
+  const b = await api('POST', '/relatorios', { nome: 'Pix', config: { periodo: 'ano' } });
+  assert.deepEqual((await api('GET', '/relatorios')).map(r => [r.id, r.config.periodo]), [[a.id, 'ano']]);
+  await assert.rejects(api('POST', '/relatorios', { nome: '' }), erro('nome'));
+  const { codigo_admin } = (await m.sql("insert into clinicas (nome, liberada) values ('Outra', true) returning *"))[0];
+  const novo = p => m.cadastrar ? m.cadastrar(p) : m.anonimo('POST', '/cadastro', p);
+  await novo(pessoa(1, { codigo: codigo_admin }));
+  const outra = m.entrar(pessoa(1).email, pessoa(1).senha);
+  assert.deepEqual(await outra('GET', '/relatorios'), []);
+  await assert.rejects(outra('DELETE', `/relatorios/${b.id}`), st(404));
+  await novo(pessoa(2, { codigo: codigo_equipe }));
+  await m.sql('update usuarios set aprovado = true');
+  await assert.rejects(m.entrar(pessoa(2).email, pessoa(2).senha)('GET', '/relatorios'), st(403));
+  await api('DELETE', `/relatorios/${b.id}`);
+  assert.deepEqual(await api('GET', '/relatorios'), []);
+});
 test('o dia segue o horário de Brasília', () => assert.equal(diaNoBrasil(new Date('2026-12-28T01:30:00Z')), '2026-12-27'));

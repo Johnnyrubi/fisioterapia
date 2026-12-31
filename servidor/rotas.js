@@ -3,6 +3,7 @@
 import { CADASTROS, CAMPOS_CONTA, CAMPOS_RECEBER, erroSenha, lerDinheiro, validar, validarCampos, validarUsuario } from '../public/cadastros.js';
 import { fimDe, formas, MESES, pagamentoDe, renovarSozinho, situacaoCobranca, situacaoContrato, somarMeses } from '../public/financas.js';
 import { MAX_ALUNOS, horario, minutos, validarSessao } from '../public/agenda.js';
+import { MAX_RELATORIOS, validarRelatorio } from '../public/relatorios.js';
 import { PLANO_INICIAL, PLANOS } from '../public/planos.js';
 import { limparJpeg } from './jpeg.js';
 
@@ -283,6 +284,24 @@ export async function atender({ metodo, rota, corpo = {}, token = '' }, { sql, t
       falha(405, 'Matrículas não são apagadas. Use Cancelar para manter o histórico');
     });
     return (await verContratos(id))[0];
+  }
+  if (nome === 'relatorios') {
+    if (!eu.admin) falha(403, 'Só a administração vê as finanças');
+    if (acao) falha(405, 'Ação não permitida');
+    if (metodo === 'GET' && !id) return (await sql('select id, nome, config from relatorios where clinica_id = $1::bigint order by nome', [clinica])).map(linha);
+    if (metodo === 'DELETE' && id) {
+      if (!(await sql('delete from relatorios where id = $1::bigint and clinica_id = $2::bigint returning id', [id, clinica])).length) falha(404, 'Este relatório não existe mais');
+      await registrar(sql, 'excluiu', nome, id);
+      return {};
+    }
+    if (metodo !== 'POST' || id) falha(405, 'Ação não permitida');
+    const { valores: v, erros } = validarRelatorio(corpo);
+    conferir(erros);
+    if (Number((await um('select count(*) as n from relatorios where clinica_id = $1::bigint and nome <> $2', [clinica, v.nome])).n) >= MAX_RELATORIOS) falha(409, `São no máximo ${MAX_RELATORIOS} relatórios. Exclua um para criar outro`);
+    // Mesmo nome: o relatório é atualizado.
+    const r = await um('insert into relatorios (clinica_id, nome, config) values ($1::bigint, $2, $3::text::jsonb) on conflict (clinica_id, nome) do update set config = excluded.config returning id, nome, config', [clinica, v.nome, JSON.stringify(v.config)]);
+    await registrar(sql, 'guardou', nome, r.id);
+    return linha(r);
   }
   if (nome === 'financas') {
     if (!eu.admin) falha(403, 'Só a administração vê as finanças');

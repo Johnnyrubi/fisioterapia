@@ -16,7 +16,13 @@ export const CADASTROS = {
       { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Em tratamento', 'Aguardando avaliação', 'Alta'], obrigatorio: true },
       { id: 'termo', rotulo: 'Termo de consentimento assinado', tipo: 'caixa', largo: true },
     ],
-    colunas: ['nome', 'telefone', 'queixa', 'profissional_id', 'situacao'],
+    // Vêm da matrícula. A tela calcula e não guarda.
+    extras: [
+      { id: 'matricula', rotulo: 'Matrícula', tipo: 'texto', grupo: true },
+      { id: 'pagamento', rotulo: 'Pagamento', tipo: 'texto', grupo: true },
+      { id: 'valor', rotulo: 'Valor', tipo: 'dinheiro' },
+    ],
+    colunas: ['nome', 'telefone', 'queixa', 'profissional_id', 'matricula', 'valor', 'situacao'],
   },
   profissionais: {
     titulo: 'Fisioterapeutas', um: 'fisioterapeuta',
@@ -59,8 +65,8 @@ export const CADASTROS = {
       { id: 'dias', rotulo: 'Dias da semana', tipo: 'dias', obrigatorio: true, largo: true, quando: { forma: ['Mensal', 'Trimestral', 'Anual'] } },
     ],
     extras: [
-      { id: 'nome', rotulo: 'Paciente', tipo: 'texto' }, { id: 'servico', rotulo: 'Serviço', tipo: 'texto' }, { id: 'fim', rotulo: 'Período até', tipo: 'dia' },
-      { id: 'pagamento', rotulo: 'Pagamento', tipo: 'texto' },
+      { id: 'nome', rotulo: 'Paciente', tipo: 'texto' }, { id: 'servico', rotulo: 'Serviço', tipo: 'texto', grupo: true }, { id: 'fim', rotulo: 'Período até', tipo: 'dia' },
+      { id: 'pagamento', rotulo: 'Pagamento', tipo: 'texto', grupo: true },
       { id: 'situacao', rotulo: 'Situação', tipo: 'opcao', opcoes: ['Ativa', 'Vence em breve', 'Vencida', 'Avulsa', 'Cancelada'] },
     ],
     colunas: ['nome', 'servico', 'valor', 'fim', 'pagamento', 'situacao'],
